@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import {
   Card,
   Switch,
+  TextInput,
   createCatalog,
   createViewActor,
   type ActionOutcome,
@@ -114,4 +115,100 @@ test('a view reverts every call that did not work, and only reads set what is co
     'Set {"on":true}',
     'Set {"on":true}',
   ])
+})
+
+test('independent reads are single-flight and an action supersedes the old results', async () => {
+  const h = host()
+  const spec = lamp()
+  const power = spec.refresh
+  if (!power || Array.isArray(power))
+    throw new Error('Expected one power recipe')
+  spec.state = { ...spec.state, progress: 0 }
+  spec.refresh = [
+    power,
+    {
+      tool: 'Topsail',
+      extract: { '/progress': { match: 'progress: (\\d+)', as: 'number' } },
+    },
+  ]
+  const pending = new Map<
+    string,
+    { resolve: (value: string) => void; reject: (error: Error) => void }
+  >()
+  const calls: string[] = []
+  const actor = createViewActor(spec, {
+    ...h,
+    catalog,
+    onRead: (tool) => {
+      calls.push(tool)
+      return new Promise<string>((resolve, reject) =>
+        pending.set(tool, { resolve, reject }),
+      )
+    },
+  })
+
+  const powerRead = actor.refreshRecipe(0)
+  const refresh = actor.refresh()
+  expect(actor.refreshRecipe(0)).toBe(powerRead)
+  expect(actor.phase().kind).toBe('idle')
+  await Promise.resolve()
+  expect(calls).toEqual(['Read', 'Topsail'])
+  pending.get('Topsail')!.resolve('progress: 42')
+  await actor.refreshRecipe(1)
+  expect(actor.store.get('/progress')).toBe(42)
+  expect(actor.readStatuses()[0]?.kind).toBe('reading')
+
+  const turningOn = press(actor, true)
+  expect(actor.readStatuses()[0]?.kind).toBe('superseded')
+  await actor.refresh()
+  h.settle({ outcome: 'done' })
+  await turningOn
+  expect(actor.refreshRecipe(0)).toBeUndefined()
+  pending.get('Read')!.resolve('lamp: off')
+  await refresh
+  expect(actor.store.get('/on')).toBe(true)
+  expect(actor.readStatuses()[0]?.kind).toBe('idle')
+
+  const retry = actor.refresh()
+  await Promise.resolve()
+  pending.get('Read')!.reject(new Error('Offline'))
+  pending.get('Topsail')!.resolve('progress: 43')
+  await retry
+  expect(actor.store.getSnapshot()).toEqual({ on: true, progress: 43 })
+  expect(actor.readStatuses()[0]).toMatchObject({
+    kind: 'failed',
+    message: 'Offline',
+  })
+  expect(actor.phase().kind).toBe('idle')
+})
+
+test('a failed form submission keeps the typed value', async () => {
+  const spec: Spec = {
+    root: 'card',
+    state: { form: { name: '', other: 1 } },
+    elements: {
+      card: { type: 'Card', props: { title: 'Job' }, children: ['name'] },
+      name: {
+        type: 'TextInput',
+        props: { label: 'Name', value: { $bindState: '/form/name' } },
+        children: [],
+      },
+    },
+  }
+  const h = host()
+  const actor = createViewActor(spec, {
+    ...h,
+    catalog: createCatalog([Card, TextInput]),
+  })
+  actor.store.set('/form/name', 'First layer')
+  const submit = actor.handlers.callTool({
+    tool: 'Rename',
+    args: { name: actor.store.get('/form/name') },
+  })
+  h.settle({ outcome: 'failed' })
+  await expect(submit).rejects.toMatchObject({ code: 'failed' })
+  expect(h.calls).toEqual(['Rename {"name":"First layer"}'])
+  expect(actor.store.getSnapshot()).toEqual({
+    form: { name: 'First layer', other: 1 },
+  })
 })

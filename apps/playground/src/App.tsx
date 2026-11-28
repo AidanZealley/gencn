@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from 'react'
-import { checkRefresh, checkSpec, type Spec } from 'gencn'
+import { checkRefresh, checkSpec, refreshRecipes, type Spec } from 'gencn'
 import { BookOpen } from 'lucide-react'
 import { GencnLogo } from '@/components/gencn-logo'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -21,7 +21,7 @@ import {
   calls,
   changeElsewhere,
   house,
-  liveContext,
+  readOutput,
   type Approval,
 } from './views/home'
 import { specs } from './views/specs'
@@ -40,8 +40,14 @@ function read(
   }
   const error = checkSpec(catalog, spec)
   if (error) return { error }
-  // As a host would at generation: one read, checked against the state.
-  return { spec, refresh: checkRefresh(catalog, spec, liveContext()) }
+  try {
+    const samples = refreshRecipes(spec.refresh).map(({ tool }) =>
+      readOutput(tool),
+    )
+    return { spec, refresh: checkRefresh(catalog, spec, samples) }
+  } catch (error) {
+    return { spec, refresh: String(error) }
+  }
 }
 
 type Example = keyof typeof specs

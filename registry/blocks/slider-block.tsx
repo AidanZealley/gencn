@@ -1,8 +1,8 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { Slider } from 'gencn'
-import { defineBlock, useBoundProp } from 'gencn/react'
+import { defineBlock, useDraftBinding } from 'gencn/react'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Slider as Range } from '@/components/ui/slider'
 
@@ -16,14 +16,10 @@ export const sliderBlock = defineBlock(
     const id = useId()
     const min = props.min ?? 0
     const max = props.max ?? 100
-    // `value` bound with $bindState lives in the view's state; otherwise the
-    // block keeps its own.
-    const path = bindings?.value
-    const [stateValue, writeState] = useBoundProp(props.value, path)
-    const [ownValue, setOwnValue] = useState(props.value ?? min)
-    const value = (path ? stateValue : ownValue) ?? min
-
-    const move = (next: number) => (path ? writeState(next) : setOwnValue(next))
+    const { value, edit, commit, cancel } = useDraftBinding(
+      props.value ?? min,
+      bindings?.value,
+    )
 
     return (
       <Field data-disabled={props.disabled}>
@@ -44,9 +40,18 @@ export const sliderBlock = defineBlock(
           step={props.step ?? 1}
           value={[value]}
           disabled={props.disabled}
-          onValueChange={(next) => move(single(next))}
-          // One change when the person lets go, not one per step of a drag.
-          onValueCommitted={() => emit('change')}
+          onValueChange={(next) => edit(single(next))}
+          onValueCommitted={(next, { event }) => {
+            if (
+              event.type === 'pointercancel' ||
+              event.type === 'touchcancel'
+            ) {
+              cancel()
+              return
+            }
+            commit(single(next))
+            emit('change')
+          }}
         />
       </Field>
     )

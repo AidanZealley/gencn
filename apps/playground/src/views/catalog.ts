@@ -13,6 +13,7 @@ import {
   Select,
   Separator,
   Slider,
+  TextInput,
   Stack,
   Stat,
   Switch,
@@ -36,6 +37,7 @@ export const catalog = createCatalog([
   Badge,
   Switch,
   Slider,
+  TextInput,
   Select,
   Button,
 ])

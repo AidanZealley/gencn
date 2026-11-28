@@ -5,7 +5,14 @@ import type { Catalog } from './catalog.js'
 import { toolCalls } from './calls.js'
 import { extract, patternProblem } from './extract.js'
 import { rejected, type Rejected } from './json-render.js'
-import { refreshSchema, type Spec } from './spec.js'
+import {
+  pathsOverlap,
+  refreshRecipes,
+  refreshSpecSchema,
+  statePathPattern,
+  type Refresh,
+  type Spec,
+} from './spec.js'
 
 /** A problem json-render's own validation can't see. */
 export type BlockIssue = {
@@ -19,6 +26,7 @@ export type BlockIssue = {
     | 'call_tool_name'
     | 'switch_binding'
     | 'tool_control_binding'
+    | 'form_refresh_overlap'
   elementKey: string
   message: string
 }
@@ -52,6 +60,21 @@ const eventBindings = z
   .record(z.string(), z.union([eventBinding, z.array(eventBinding)]))
   .optional()
 
+/** json-render accepts numeric aliases when reading arrays. Require a single index spelling. */
+function canonicalArrayIndices(state: Spec['state'], path: string) {
+  const segments = path.slice(1).split('/')
+  let parent = ''
+  for (const segment of segments) {
+    if (
+      Array.isArray(getByPath(state, parent)) &&
+      !/^(0|[1-9]\d*)$/.test(segment)
+    )
+      return false
+    parent += '/' + segment
+  }
+  return true
+}
+
 /**
  * Checks what json-render's own validation doesn't: each element's props
  * against its block (strict: no `className`), its events, the actions they
@@ -72,6 +95,12 @@ export function validateBlocks(catalog: Catalog, spec: Spec): BlockIssue[] {
   const report = (code: BlockIssue['code'], key: string, message: string) =>
     issues.push({ severity: 'error', code, elementKey: key, message })
 
+  const refresh = refreshSpecSchema.safeParse(spec.refresh)
+  const livePaths = refresh.success
+    ? refreshRecipes(refresh.data).flatMap(({ extract }) =>
+        Object.keys(extract),
+      )
+    : []
   for (const [key, element] of Object.entries(spec.elements)) {
     const block = blocks.get(element.type)
     if (!block) continue // the catalog's schema reports unknown types
@@ -81,12 +110,23 @@ export function validateBlocks(catalog: Catalog, spec: Spec): BlockIssue[] {
       report('invalid_props', key, `"${key}" (${element.type}): ${why}`)
     }
     const prop = block.valueProp
-    if (prop && toolControls.has(key)) {
+    if (prop && (block.formValue || toolControls.has(key))) {
       const value = element.props?.[prop] as
         { $bindState?: unknown } | undefined
       const path = value?.$bindState
+      if (block.formValue && typeof path === 'string') {
+        const overlap = livePaths.find((live) => pathsOverlap(path, live))
+        if (overlap !== undefined)
+          report(
+            'form_refresh_overlap',
+            key,
+            `"${key}" edits "${path}", which overlaps refresh path "${overlap}". Bind the input to a separate form path and display the live value alongside it.`,
+          )
+      }
       const initial =
-        typeof path === 'string' && /^\/(?:[^~]|~[01])+$/.test(path)
+        typeof path === 'string' &&
+        statePathPattern.test(path) &&
+        (!block.formValue || canonicalArrayIndices(spec.state, path))
           ? getByPath(spec.state ?? {}, path)
           : undefined
       if (
@@ -148,18 +188,35 @@ export function validateBlocks(catalog: Catalog, spec: Spec): BlockIssue[] {
  * How to write `refresh`, in full. `toolPrompt` gives only its shape, so
  * this goes to the model with any refresh problem, when it's needed.
  */
-const REFRESH_GUIDE = `How to write refresh: { "tool", "args", "from"?, "extract": { "/state/path": { "match", "map"?, "as"?, "scale"? } } }. The tool's output is text; "from" is a JSON pointer into it when it's JSON (such as "/result"). Each "match" is an RE2 regex over that text whose first group is the value: write it from the output you just read, anchored on the item's name or id so it can't match another, e.g. "id: pump-2\\n(?:  .*\\n)*?  status: (on|off)". "map" turns the text into a value ({ "on": true, "off": false }); "as": "number" reads a number. When the tool reads a number in other units than the control's tool takes, such as a 0–1023 reading for a tool that takes a 0–100 percentage, "scale": [1023, 100] converts it (rounded). Set state to what the output says now, in the control's units.`
+const REFRESH_GUIDE = `How to write refresh: [{ "tool", "args", "from"?, "extract": { "/state/path": { "match", "map"?, "as"?, "scale"? } } }]. The tool's output is text; "from" is a JSON pointer into it when it's JSON (such as "/result"). Each "match" is an RE2 regex over that text whose first group is the value: write it from the output you just read, anchored on the item's name or id so it can't match another, e.g. "id: pump-2\\n(?:  .*\\n)*?  status: (on|off)". "map" turns the text into a value ({ "on": true, "off": false }); "as": "number" reads a number. When the tool reads a number in other units than the control's tool takes, such as a 0–1023 reading for a tool that takes a 0–100 percentage, "scale": [1023, 100] converts it (rounded). Set state to what the output says now, in the control's units.`
 
 /** What `refresh` gets wrong in its own shape: text for the model, or nothing. */
-function refreshProblems(refresh: unknown) {
-  const parsed = refreshSchema.safeParse(refresh)
+function refreshProblems(refresh: unknown, state: Spec['state']) {
+  const parsed = refreshSpecSchema.safeParse(refresh)
   if (!parsed.success) {
     return [`refresh: ${z.prettifyError(parsed.error).replaceAll('\n', ' ')}`]
   }
-  return Object.entries(parsed.data.extract).flatMap(([path, { match }]) => {
-    const problem = patternProblem(match)
-    return problem ? [`refresh ${path}: match ${problem}`] : []
-  })
+  const owners: { path: string; index: number }[] = []
+  return refreshRecipes(parsed.data).flatMap(({ extract }, index) =>
+    Object.entries(extract).flatMap(([path, { match }]) => {
+      const errors: string[] = []
+      if (!canonicalArrayIndices(state, path))
+        errors.push(
+          `refresh ${path}: use a canonical array index such as "0" or "1".`,
+        )
+      const overlap = owners.find(
+        (owner) => owner.index !== index && pathsOverlap(owner.path, path),
+      )
+      if (overlap)
+        errors.push(
+          `refresh recipe ${index + 1} path "${path}" overlaps recipe ${overlap.index + 1} path "${overlap.path}"`,
+        )
+      owners.push({ path, index })
+      const problem = patternProblem(match)
+      if (problem) errors.push(`refresh ${path}: match ${problem}`)
+      return errors
+    }),
+  )
 }
 
 /**
@@ -186,7 +243,9 @@ export function checkSpec(catalog: Catalog, spec: unknown) {
       .issues.filter((issue) => issue.severity === 'error')
       .map((issue) => issue.message),
     ...validateBlocks(catalog, valid).map((issue) => issue.message),
-    ...(valid.refresh === undefined ? [] : refreshProblems(valid.refresh)),
+    ...(valid.refresh === undefined
+      ? []
+      : refreshProblems(valid.refresh, valid.state)),
   ]
   if (errors.length === 0) return undefined
   return [
@@ -208,10 +267,37 @@ const short = (text: string) =>
  * the source says. Returns text for the model to fix, showing what each
  * regex matched, or nothing.
  */
-export function checkRefresh(catalog: Catalog, spec: Spec, output: string) {
-  if (!spec.refresh) return undefined
+export function checkRefresh(
+  catalog: Catalog,
+  spec: Spec,
+  outputs: string | readonly string[],
+) {
+  const recipes = refreshRecipes(spec.refresh)
+  const samples = typeof outputs === 'string' ? [outputs] : outputs
+  if (!recipes.length) return undefined
+  if (samples.length !== recipes.length)
+    return `Provide one refresh tool output per recipe, in recipe order (expected ${recipes.length}, got ${samples.length}).`
+  const problems = recipes.flatMap((recipe, index) => {
+    const problem = checkRecipe(catalog, spec, recipe, samples[index]!)
+    return problem
+      ? [
+          recipes.length === 1
+            ? problem
+            : `Refresh recipe ${index + 1} (${recipe.tool})\n${problem}`,
+        ]
+      : []
+  })
+  return problems.length ? problems.join('\n\n') : undefined
+}
+
+function checkRecipe(
+  catalog: Catalog,
+  spec: Spec,
+  recipe: Refresh,
+  output: string,
+) {
   const blocks = new Map(catalog.blocks.map((block) => [block.name, block]))
-  const problems = extract(output, spec.refresh).flatMap((result) => {
+  const problems = extract(output, recipe).flatMap((result) => {
     const seen =
       result.snippet === undefined ? '' : ` (matched ${short(result.snippet)})`
     if ('problem' in result)
@@ -239,7 +325,7 @@ export function checkRefresh(catalog: Catalog, spec: Spec, output: string) {
           `- ${result.path}: read now ${JSON.stringify(result.value)}${seen}; your state says ${JSON.stringify(says)}. If the snippet is the right device, update state.`,
         ]
   })
-  const json = spec.refresh.from === undefined && jsonTextFields(output)
+  const json = recipe.from === undefined && jsonTextFields(output)
   return problems.length
     ? [
         "The view's refresh doesn't read back its state:",

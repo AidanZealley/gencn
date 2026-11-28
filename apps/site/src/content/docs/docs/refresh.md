@@ -7,47 +7,52 @@ Without a refresh, a view shows its state from when it was generated. With one, 
 
 ```json
 {
-  "state": { "lamp": { "on": true } },
-  "refresh": {
-    "tool": "GetLiveContext",
-    "from": "/result",
-    "extract": {
-      "/lamp/on": {
-        "match": "names: Desk Lamp\\n(?:  .*\\n)*?  state: '(on|off)'",
-        "map": { "on": true, "off": false }
+  "state": { "printer": { "power": true, "status": "idle" } },
+  "refresh": [
+    {
+      "tool": "ReadHomeAssistant",
+      "suggestedIntervalMs": 5000,
+      "extract": {
+        "/printer/power": {
+          "match": "power: (on|off)",
+          "map": { "on": true, "off": false }
+        }
+      }
+    },
+    {
+      "tool": "ReadTopsail",
+      "suggestedIntervalMs": 1000,
+      "extract": {
+        "/printer/status": { "match": "status: (printing|idle)" }
       }
     }
-  }
+  ]
 }
 ```
 
-Here the view calls `GetLiveContext`, takes the text at `/result` in its JSON output, and finds the desk lamp's state in it. `on` becomes `true` at `/lamp/on`, which the switch is bound to. See the [API reference](#api-reference) for every field.
+Each recipe calls one read-only tool and updates its own state paths. Recipes can update sibling paths, such as `/printer/power` and `/printer/status`. An exact match or a parent and child path would give two recipes control of the same data. Existing specs can still use a single recipe object.
 
-A missed match never produces a guess. The view shows `unavailable` with the reason `read-failed`.
+A failed read keeps that recipe’s last good values and appears in `reads` as `failed`. Other recipes can still update the card.
 
 ## At generation
 
-Call the tool once, then call `checkRefresh(catalog, spec, output)`. It checks that every value extracts, fits the block it's bound to, and equals the spec's `state`. If it fails, return its text to the model.
+Use `refreshRecipes(spec.refresh)` to get the recipes in order. Call each read-only tool with its recipe’s arguments, then pass the outputs in the same order to `checkRefresh(catalog, spec, outputs)`. It checks that values extract, fit their bindings, and agree with the spec’s initial state. Return any error text to the model. For one recipe, `checkRefresh` also accepts the output as a string.
 
 ## When to read
 
-The view reads through the hook's `onRead` option, which calls the tool and returns its output as text. The `readOn` option chooses when:
+The hook calls `onRead` for each recipe. Only use tools your app would let the model call without asking. Choose when to read with `readOn`:
 
-- `visible` (default): each time the element with the hook's `ref` comes on screen
-- `mount`: once
-- `manual`: only when you call `refresh()`, such as from a Refresh button
+- `visible` (default) reads when the card comes on screen. Set `minRefreshIntervalMs` to opt into polling with each recipe’s suggested interval, subject to that minimum.
+- `mount` reads once.
+- `manual` reads only when you call `refresh()`.
 
-Only use tools your app would let the model call without asking.
-
-For a view that benefits from live updates, the model can suggest a polling delay with `refresh.suggestedIntervalMs`. For example, `1000` suggests reading once a second for a card showing a printer heating up. gencn treats this as a hint. Your app can honor it, apply its own minimum delay, or ignore it.
-
-If your app schedules the reads, use `readOn: 'manual'` and call `refresh()` while the card is visible. Wait for each read to settle before scheduling the next one. One refresh reads all the values in the recipe.
+`refresh()` asks for every recipe and can join reads that are already in progress. Reads leave controls interactive. An action supersedes outstanding reads and pauses new reads until the action settles.
 
 ## API reference
 
 ### `Refresh`
 
-The spec's `refresh` field.
+One recipe in the spec’s `refresh` field.
 
 `suggestedIntervalMs` is an optional positive integer in milliseconds. It leaves the hook's refresh timing up to the host.
 
@@ -69,9 +74,9 @@ How one state value is read from the output.
 | `as`    | `'text' \| 'number'` | `'text'` | Read the captured text as is, or as a number.                                                                                                   |
 | `scale` | `[read, shown]?`     |          | Converts units: the value becomes value × shown ÷ read, rounded. `[255, 100]` shows a 0–255 brightness as a percentage. Implies `as: 'number'`. |
 
-### `checkRefresh(catalog, spec, output)`
+### `checkRefresh(catalog, spec, outputs)`
 
-From `gencn`. Checks a spec's refresh against one real `output` of its tool, read when the view is generated. Returns text for the model, showing what each regex matched, or `undefined` when every value extracts, fits its block and equals the spec's `state`.
+From `gencn`. Checks each recipe against the matching tool output. Returns text for the model, showing what each regex matched, or `undefined` when every value extracts, fits its block and equals the spec’s `state`.
 
 ### `extract(output, refresh)`
 
@@ -81,6 +86,6 @@ From `gencn`. Reads each value from `output` the way `refresh` says, in linear t
 
 ### `refreshSchema`
 
-From `gencn`. The zod schema for `Refresh`, for checking one on its own.
+From `gencn`. The Zod schema for one recipe. Use `refreshSpecSchema` for the full spec field, which also accepts an array.
 
 See [Rendering](/gencn/docs/rendering/#api-reference) for `onRead`, `readOn` and `refresh()`.
