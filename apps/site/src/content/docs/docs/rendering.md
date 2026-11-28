@@ -16,12 +16,14 @@ const { ref, view, busy, notice, problem, refresh } = useGencnView(spec, {
 Take only what you need. Drawing `view` alone is always safe.
 
 - `ref`: put it on the element that holds the view, so it can read when it comes on screen.
-- `view`: the view's controls, inert while it's busy. `null` when the spec was refused.
-- `busy`: `running` or `reading`, while a call or a read is in flight.
+- `view`: the view's controls, inert while an action runs or the view is unavailable. `null` when the spec was refused.
+- `busy`: `running` while an action is in flight.
 - `notice`: why the last call didn't happen or work, with a `code` (`failed` or `declined`), the `tool`, and the tool's `message`, if any.
-- `problem`: why the view can't be used, with a `reason`: `unknown-block`, `invalid-spec`, `tool-unavailable` or `read-failed`.
+- `problem`: why the view can't be used, with a `reason`: `unknown-block`, `invalid-spec`, `tool-unavailable`.
 - `refresh`: reads the view's state again. Undefined when the view has no [refresh](/gencn/docs/refresh/) or there's no `onRead`.
-- `phase`: the one value the others come from, if you'd rather switch on it.
+- `refreshing`: whether any recipe has a read that can still apply.
+- `reads`: one read status per recipe, in recipe order.
+- `phase`: the card’s action or availability state.
 
 These carry codes, not English. Your app words them:
 
@@ -91,15 +93,18 @@ From `gencn/react`. Draws one view.
 | `onRead`   | `OnRead`                           |             | Calls a [refresh](/gencn/docs/refresh/)'s read tool. Without it, views never refresh.              |
 | `readOn`   | `'visible' \| 'mount' \| 'manual'` | `'visible'` | When to refresh: each time `ref`'s element comes on screen, once on mount, or only on `refresh()`. |
 
-| Returns   | Type                                  | Description                                                      |
-| --------- | ------------------------------------- | ---------------------------------------------------------------- |
-| `ref`     | `(element: Element \| null) => void`  | Put it on the element holding the view, for `readOn: 'visible'`. |
-| `view`    | `ReactNode`                           | The view, inert while busy. `null` when the spec was refused.    |
-| `busy`    | `'running' \| 'reading' \| undefined` | What the view is waiting on.                                     |
-| `notice`  | `Notice \| undefined`                 | Why the last call didn't happen or work.                         |
-| `problem` | `Unavailable \| undefined`            | Why the view can't be used.                                      |
-| `refresh` | `(() => Promise<void>) \| undefined`  | Reads the state again. Undefined without a refresh or `onRead`.  |
-| `phase`   | `GencnPhase`                          | The value `busy`, `notice` and `problem` come from.              |
+| Returns              | Type                                   | Description                                                             |
+| -------------------- | -------------------------------------- | ----------------------------------------------------------------------- |
+| `ref`                | `(element: Element \| null) => void`   | Put it on the element holding the view, for `readOn: 'visible'`.        |
+| `view`               | `ReactNode`                            | The view. Reads leave it interactive. `null` when the spec was refused. |
+| `busy`               | `'running' \| undefined`               | Whether an action is running.                                           |
+| `notice`             | `Notice \| undefined`                  | Why the last call didn't happen or work.                                |
+| `problem`            | `Unavailable \| undefined`             | Why the view can't be used.                                             |
+| `refresh`            | `(() => Promise<void>) \| undefined`   | Reads the state again. Undefined without a refresh or `onRead`.         |
+| `refreshing`         | `boolean`                              | Whether an eligible read is in flight.                                  |
+| `reads`              | `readonly ReadStatus[]`                | Per-recipe status in spec order.                                        |
+| `refreshIntervalsMs` | `(number \| undefined)[] \| undefined` | Polling intervals in recipe order for visible reads.                    |
+| `phase`              | `GencnPhase`                           | The value `busy`, `notice` and `problem` come from.                     |
 
 `GencnViewOptions` is the options' type.
 
@@ -117,7 +122,7 @@ From `gencn/react`. Draws one view.
 
 `(tool: string, args: Args, options: CallOptions) => Promise<string>`
 
-Calls a refresh's read tool and resolves to its output as text. If it throws, the view becomes unavailable with `read-failed` and your error's `message`.
+Calls a refresh's read tool and resolves to its output as text. If it throws, that recipe reports `failed` with the error’s message and keeps its last good values.
 
 ### `Notice`
 
@@ -131,35 +136,40 @@ Calls a refresh's read tool and resolves to its output as text. If it throws, th
 
 Each `reason` carries its own fields:
 
-| `reason`           | Fields                        | When                                                                                                                            |
-| ------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `unknown-block`    | `blocks: string[]`            | The spec uses blocks your catalog doesn't have.                                                                                 |
-| `invalid-spec`     | `problems: string`            | The spec fails [`checkSpec`](/gencn/docs/catalog/#what-checkspec-checks); `problems` is its text.                               |
-| `tool-unavailable` | `tool`, `message?`            | `onAction` returned `unavailable`.                                                                                              |
-| `read-failed`      | `tool`, `misses?`, `message?` | A refresh didn't extract (`misses`, see [`extract`](/gencn/docs/refresh/#extractoutput-refresh)) or `onRead` threw (`message`). |
+| `reason`           | Fields             | When                                                                                              |
+| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------- |
+| `unknown-block`    | `blocks: string[]` | The spec uses blocks your catalog doesn't have.                                                   |
+| `invalid-spec`     | `problems: string` | The spec fails [`checkSpec`](/gencn/docs/catalog/#what-checkspec-checks); `problems` is its text. |
+| `tool-unavailable` | `tool`, `message?` | `onAction` returned `unavailable`.                                                                |
 
 ### `GencnPhase`
 
 What a view is doing. `kind` is one of:
 
 - `idle`, with the last `notice`, if any.
-- `running` or `reading`, with the `tool`.
+- `running`, with the `tool`.
 - `unavailable`, with the fields of an `Unavailable`.
+
+### `ReadStatus`
+
+Each entry names the recipe’s `tool`. Its `kind` is `idle`, `reading`, `superseded`, or `failed`. A superseded request still occupies its recipe’s slot, but its result and any error are ignored. A failure includes extraction `misses` or an error `message`.
 
 ### `createViewActor(spec, options)`
 
 The view without React, which `useGencnView` is drawn on. Use it to draw views with another renderer. `options` is `{ catalog, onAction, onRead? }` (`ViewHost` is `{ onAction, onRead? }`). It returns a `ViewActor`:
 
-| Member                | Description                                                                                          |
-| --------------------- | ---------------------------------------------------------------------------------------------------- |
-| `spec`                | The spec as drawn.                                                                                   |
-| `refused`             | An `Unavailable` when the spec can't be drawn, fixed at creation.                                    |
-| `store`               | json-render's state store for the view.                                                              |
-| `handlers`            | json-render's action handlers, `{ callTool }`.                                                       |
-| `phase()`             | The current `GencnPhase`.                                                                            |
-| `subscribe(listener)` | Calls `listener` when the phase changes. Returns an unsubscribe function.                            |
-| `refresh()`           | Reads the state again. Does nothing without a refresh or `onRead`.                                   |
-| `setHost(host)`       | Replaces `onAction` and `onRead`, for the next call or read.                                         |
-| `start()`             | Starts waiting for results. Returns `stop`, which aborts `signal` without cancelling a started call. |
+| Member                 | Description                                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| `spec`                 | The spec as drawn.                                                                                   |
+| `refused`              | An `Unavailable` when the spec can't be drawn, fixed at creation.                                    |
+| `store`                | json-render's state store for the view.                                                              |
+| `handlers`             | json-render's action handlers, `{ callTool }`.                                                       |
+| `phase()`              | The current `GencnPhase`.                                                                            |
+| `subscribe(listener)`  | Calls `listener` when the phase or read status changes. Returns an unsubscribe function.             |
+| `refresh()`            | Reads the state again. Does nothing without a refresh or `onRead`.                                   |
+| `refreshRecipe(index)` | Reads one recipe by its zero-based index.                                                            |
+| `readStatuses()`       | Returns the current read status snapshot in recipe order.                                            |
+| `setHost(host)`        | Replaces `onAction` and `onRead`, for the next call or read.                                         |
+| `start()`              | Starts waiting for results. Returns `stop`, which aborts `signal` without cancelling a started call. |
 
 When a call doesn't succeed, the `callTool` handler rejects with a `ViewCallError`, so a spec's `onError` runs. Its `code` is `busy` (the view was already doing something, so the control reverted), `failed`, `declined`, `unavailable` or `stopped`, with the `tool` and a `message`.

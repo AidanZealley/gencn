@@ -1,11 +1,11 @@
-import { createStateStore, type StateModel } from '@json-render/core'
+import { createStateStore, getByPath, type StateModel } from '@json-render/core'
 import type { Catalog } from './catalog.js'
 import { extract, extractedState, type Extracted } from './extract.js'
 import { prepare } from './json-render.js'
-import type { Spec } from './spec.js'
+import { refreshRecipes, type Spec } from './spec.js'
 import { checkSpec } from './validate.js'
 
-/** Runs one read or tool call at a time against a json-render store. */
+/** Runs one action per card and one read per recipe against a json-render store. */
 export function createViewActor(
   source: Spec,
   options: ViewHost & { catalog: Catalog },
@@ -16,17 +16,54 @@ export function createViewActor(
   let host: ViewHost = options
   const store = createStateStore(spec.state ?? {})
   let confirmed = store.getSnapshot()
+  const recipes = refused ? [] : refreshRecipes(spec.refresh)
+  let reads: readonly RecipeState[] = recipes.map(({ tool }) => ({
+    kind: 'idle',
+    tool,
+  }))
+  const formBlocks = new Map(
+    options.catalog.blocks
+      .filter((block) => block.formValue)
+      .map((block) => [block.name, block.valueProp]),
+  )
+  const formPaths = refused
+    ? []
+    : Object.values(spec.elements).flatMap(({ type, props }) => {
+        const prop = formBlocks.get(type)
+        const binding = prop
+          ? (props?.[prop] as { $bindState?: string } | undefined)
+          : undefined
+        return binding?.$bindState ? [binding.$bindState] : []
+      })
   let phase: ActorPhase = refused
     ? { kind: 'unavailable', ...refused }
     : { kind: 'idle' }
   const listeners = new Set<() => void>()
   let lifetime = new AbortController()
 
+  const notify = () => listeners.forEach((listener) => listener())
   const setPhase = (next: ActorPhase) => {
     phase = next
-    listeners.forEach((listener) => listener())
+    notify()
   }
-  const revertTo = (state: StateModel) => store.update(writes(state))
+  const revertTo = (state: StateModel) => {
+    // Form entries belong to the person and survive a failed submission.
+    const restored = writes(state)
+    for (const path of formPaths) {
+      const value = store.get(path)
+      if (value !== getByPath(state, path)) {
+        delete restored[path]
+        restored[path] = value
+      }
+    }
+    store.update(restored)
+  }
+
+  const supersedeReads = () => {
+    reads = reads.map((read) =>
+      read.kind === 'reading' ? { ...read, kind: 'superseded' } : read,
+    )
+  }
 
   /** The `callTool` handler: resolves when the call worked, else rejects. */
   const call = async (params: Record<string, unknown>) => {
@@ -42,6 +79,7 @@ export function createViewActor(
       throw new ViewCallError('busy', tool)
     }
 
+    supersedeReads()
     setPhase({
       kind: 'running',
       status: { kind: 'running', tool },
@@ -85,58 +123,71 @@ export function createViewActor(
     throw new ViewCallError(result.outcome, tool, message)
   }
 
-  /** Reads the view's state again from its refresh tool. */
-  const refresh = async (sourceKind?: 'automatic') => {
-    const { refresh: source } = spec
+  const setRead = (index: number, read: RecipeState) => {
+    reads = reads.map((current, i) => (i === index ? read : current))
+    notify()
+  }
+
+  /** Read one recipe, joining a current read when possible. */
+  const refreshRecipe = (index: number): Promise<void> | undefined => {
+    const source = recipes[index]
+    const current = reads[index]
     const { onRead } = host
     const { signal } = lifetime
-    const retry = phase.kind === 'unavailable' && phase.reason === 'read-failed'
     if (
       !source ||
+      !current ||
       !onRead ||
       signal.aborted ||
-      (phase.kind !== 'idle' && !retry)
+      phase.kind !== 'idle'
     )
       return
+    if (current.kind === 'reading') return current.settled
+    if (current.kind === 'superseded') return
+
     const { tool } = source
-    setPhase({
+    const reading = {
       kind: 'reading',
       tool,
-      ...(sourceKind && { source: sourceKind }),
-    })
-    let results: Extracted[]
-    try {
-      const output = await until(
-        onRead(tool, source.args ?? {}, { signal }),
-        signal,
-        tool,
-      )
-      if (signal.aborted) return
-      results = extract(output, source)
-    } catch (error) {
-      if (signal.aborted) return
-      setPhase({
-        kind: 'unavailable',
-        reason: 'read-failed',
-        tool,
-        message: messageOf(error),
-      })
-      return
-    }
+      settled: Promise.resolve().then(async () => {
+        let result: Extract<RecipeState, { kind: 'idle' | 'failed' }> = {
+          kind: 'idle',
+          tool,
+        }
+        // The slot stays occupied until this callback finishes. Only the
+        // reading state can publish, so a superseded result cannot get through.
+        const eligible = () => reads[index]?.kind === 'reading'
+        try {
+          if (!eligible()) return
+          const output = await onRead(tool, source.args ?? {}, { signal })
+          if (!eligible()) return
+          const extracted = extract(output, source)
+          const values = extractedState(extracted)
+          if (values) {
+            store.update(values)
+            confirmed = store.getSnapshot()
+          } else {
+            result = {
+              kind: 'failed',
+              tool,
+              misses: extracted.filter((entry) => 'problem' in entry),
+            }
+          }
+        } catch (error) {
+          result = { kind: 'failed', tool, message: messageOf(error) }
+        } finally {
+          // A superseded read holds its slot until it actually settles.
+          setRead(index, eligible() ? result : { kind: 'idle', tool })
+        }
+      }),
+    } as const
+    setRead(index, reading)
+    return reading.settled
+  }
 
-    const values = extractedState(results)
-    if (!values) {
-      setPhase({
-        kind: 'unavailable',
-        reason: 'read-failed',
-        tool,
-        misses: results.filter((result) => 'problem' in result),
-      })
-      return
-    }
-    store.update(values)
-    confirmed = store.getSnapshot()
-    setPhase({ kind: 'idle' })
+  /** Reads every recipe; resolves once the eligible reads settle. */
+  const refresh = async (_sourceKind?: 'automatic') => {
+    await Promise.all(recipes.map((_, index) => refreshRecipe(index)))
   }
 
   /** Starts waiting; the returned stop leaves any dispatched tool call alone. */
@@ -145,11 +196,12 @@ export function createViewActor(
     const own = lifetime
     return () => {
       if (own.signal.aborted) return
+      supersedeReads()
       own.abort()
       if (phase.kind === 'running') revertTo(confirmed)
-      if (phase.kind === 'running' || phase.kind === 'reading') {
+      if (phase.kind === 'running') {
         setPhase({ kind: 'idle' })
-      }
+      } else notify()
     }
   }
 
@@ -168,6 +220,8 @@ export function createViewActor(
     },
     /** Reads again; resolves once settled. A no-op without refresh or `onRead`. */
     refresh,
+    refreshRecipe,
+    readStatuses: (): readonly ReadStatus[] => reads,
     /** Replaces the host's callbacks, for the next call or read. */
     setHost: (next: ViewHost) => {
       host = next
@@ -229,20 +283,22 @@ export type Unavailable =
   /** `problems` is `checkSpec`'s text, written for a model. */
   | { reason: 'invalid-spec'; problems: string }
   | { reason: 'tool-unavailable'; tool: string; message?: string }
-  /** `misses` for a read that didn't extract; `message` for one that threw. */
-  | {
-      reason: 'read-failed'
-      tool: string
-      misses?: Extracted[]
-      message?: string
-    }
 
-/** What a view is doing: the one value its controls, rows and overlay follow. */
+/** What the card is doing independently of its refresh recipes. */
 export type GencnPhase =
   | { kind: 'idle'; notice?: Notice }
   | { kind: 'running'; tool: string }
-  | { kind: 'reading'; tool: string; source?: 'automatic' }
   | ({ kind: 'unavailable' } & Unavailable)
+
+/** Read status in recipe order. A failure keeps that recipe's last good values. */
+export type ReadStatus =
+  | { kind: 'idle' | 'reading' | 'superseded'; tool: string }
+  | { kind: 'failed'; tool: string; message?: string; misses?: Extracted[] }
+
+type RecipeState =
+  | { kind: 'idle'; tool: string }
+  | { kind: 'reading' | 'superseded'; tool: string; settled: Promise<void> }
+  | Extract<ReadStatus, { kind: 'failed' }>
 
 /**
  * What a call's promise rejects with, so json-render's `onError` runs.

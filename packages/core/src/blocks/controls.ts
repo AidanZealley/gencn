@@ -67,3 +67,17 @@ export const Button = defineBlockDef({
   }),
   events: ['press'],
 })
+
+export const TextInput = defineBlockDef({
+  name: 'TextInput',
+  valueProp: 'value',
+  formValue: true,
+  description:
+    'Collects text for a separate submit button. Bind value to form state and initialize it to an empty string or known text. The button reads that path for its tool arguments.',
+  props: z.object({
+    label: z.string(),
+    value: z.string(),
+    placeholder: z.string().optional(),
+    disabled: z.boolean().optional(),
+  }),
+})

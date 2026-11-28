@@ -1,4 +1,4 @@
-import type { Spec } from './spec.js'
+import { refreshRecipes, type Spec } from './spec.js'
 import { CALL_TOOL } from './json-render.js'
 
 /** One `callTool` binding in a spec, as written. */
@@ -73,6 +73,6 @@ export function toolCalls(spec: Spec): ToolCall[] {
 export const viewTools = (spec: Spec) => [
   ...new Set([
     ...toolCalls(spec).flatMap((call) => call.tools ?? []),
-    ...(spec.refresh ? [spec.refresh.tool] : []),
+    ...refreshRecipes(spec.refresh).map(({ tool }) => tool),
   ]),
 ]
