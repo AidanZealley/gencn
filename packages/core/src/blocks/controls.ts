@@ -13,7 +13,7 @@ export const Switch = defineBlockDef({
   props: z.object({
     label: z.string(),
     description: z.string().optional(),
-    checked: z.boolean().optional(),
+    checked: z.boolean().nullable().optional(),
     disabled: z.boolean().optional(),
   }),
   events: ['turnOn', 'turnOff', 'change'],
@@ -27,7 +27,7 @@ export const Slider = defineBlockDef({
     'fires once, when the person lets go.',
   props: z.object({
     label: z.string(),
-    value: z.number().optional(),
+    value: z.number().nullable().optional(),
     min: z.number().optional(),
     max: z.number().optional(),
     step: z.number().optional(),

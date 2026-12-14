@@ -30,6 +30,8 @@ export type Refresh = {
   from?: string
   /** Suggested polling delay in milliseconds. The host decides when to read. */
   suggestedIntervalMs?: number
+  /** Apply each extraction independently and clear unavailable paths to null. */
+  onMissing?: 'clear'
   /** By state path, such as `/kitchen/on`. */
   extract: Record<string, Extraction>
 }
@@ -43,6 +45,7 @@ export const refreshSchema = z.strictObject({
   tool: z.string().min(1),
   args: z.record(z.string(), z.unknown()).optional(),
   suggestedIntervalMs: z.number().int().positive().optional(),
+  onMissing: z.literal('clear').optional(),
   from: z
     .string()
     .regex(/^(\/.*)?$/, 'from is a JSON pointer, such as "/result"')

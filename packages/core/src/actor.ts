@@ -3,7 +3,7 @@ import type { Catalog } from './catalog.js'
 import { extract, extractedState, type Extracted } from './extract.js'
 import { prepare } from './json-render.js'
 import { refreshRecipes, type Spec } from './spec.js'
-import { checkSpec } from './validate.js'
+import { checkSpec, refreshBindings } from './validate.js'
 
 /** Runs one action per card and one read per recipe against a json-render store. */
 export function createViewActor(
@@ -17,6 +17,9 @@ export function createViewActor(
   const store = createStateStore(spec.state ?? {})
   let confirmed = store.getSnapshot()
   const recipes = refused ? [] : refreshRecipes(spec.refresh)
+  const invalidBindings = recipes.some(({ onMissing }) => onMissing === 'clear')
+    ? refreshBindings(options.catalog, spec)
+    : undefined
   let reads: readonly RecipeState[] = recipes.map(({ tool }) => ({
     kind: 'idle',
     tool,
@@ -157,25 +160,44 @@ export function createViewActor(
         // The slot stays occupied until this callback finishes. Only the
         // reading state can publish, so a superseded result cannot get through.
         const eligible = () => reads[index]?.kind === 'reading'
+        const clear = source.onMissing === 'clear'
+        let values: Record<string, unknown> | undefined
         try {
           if (!eligible()) return
           const output = await onRead(tool, source.args ?? {}, { signal })
           if (!eligible()) return
-          const extracted = extract(output, source)
-          const values = extractedState(extracted)
-          if (values) {
-            store.update(values)
-            confirmed = store.getSnapshot()
-          } else {
-            result = {
-              kind: 'failed',
-              tool,
-              misses: extracted.filter((entry) => 'problem' in entry),
-            }
-          }
+          const extracted = extract(output, source).map((entry): Extracted => {
+            if ('problem' in entry || !clear) return entry
+            const invalid = invalidBindings?.(entry.path, entry.value)
+            return invalid?.length
+              ? {
+                  path: entry.path,
+                  snippet: entry.snippet,
+                  problem: `value cannot be shown by ${invalid.join(', ')}`,
+                }
+              : entry
+          })
+          const misses = extracted.filter((entry) => 'problem' in entry)
+          values = clear
+            ? Object.fromEntries(
+                extracted.map((entry) => [
+                  entry.path,
+                  'problem' in entry ? null : entry.value,
+                ]),
+              )
+            : extractedState(extracted)
+          if (misses.length) result = { kind: 'failed', tool, misses }
         } catch (error) {
+          if (clear)
+            values = Object.fromEntries(
+              Object.keys(source.extract).map((path) => [path, null]),
+            )
           result = { kind: 'failed', tool, message: messageOf(error) }
         } finally {
+          if (eligible() && values) {
+            store.update(values)
+            confirmed = store.getSnapshot()
+          }
           // A superseded read holds its slot until it actually settles.
           setRead(index, eligible() ? result : { kind: 'idle', tool })
         }
@@ -290,7 +312,7 @@ export type GencnPhase =
   | { kind: 'running'; tool: string }
   | ({ kind: 'unavailable' } & Unavailable)
 
-/** Read status in recipe order. A failure keeps that recipe's last good values. */
+/** Read status in recipe order, including errors and partial extraction misses. */
 export type ReadStatus =
   | { kind: 'idle' | 'reading' | 'superseded'; tool: string }
   | { kind: 'failed'; tool: string; message?: string; misses?: Extracted[] }

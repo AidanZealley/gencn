@@ -5,6 +5,7 @@ import {
   Image,
   Stack,
   Switch,
+  Stat,
   TextInput,
   checkRefresh,
   checkSpec,
@@ -272,4 +273,31 @@ test('text inputs bind form state that refresh recipes cannot overwrite', () => 
   )
   spec.elements.input!.props!.value = { $state: '/form/name' }
   expect(checkSpec(formCatalog, spec)).toContain('bind "value"')
+})
+
+test('offline recipe samples check the extraction without requiring a matching seed', () => {
+  const offlineCatalog = createCatalog([Stat])
+  const spec: Spec = {
+    root: 'temp',
+    state: { actual: 54 },
+    elements: {
+      temp: {
+        type: 'Stat',
+        props: { label: 'Temperature', value: { $state: '/actual' } },
+        children: [],
+      },
+    },
+    refresh: {
+      tool: 'Topsail',
+      onMissing: 'clear',
+      extract: { '/actual': { match: 'actual: (\\d+)', as: 'number' } },
+    },
+  }
+  expect(checkSpec(offlineCatalog, spec)).toBeUndefined()
+  expect(checkRefresh(offlineCatalog, spec, 'actual: 49')).toBeUndefined()
+  expect(checkRefresh(offlineCatalog, spec, 'offline')).toContain(
+    'found nothing',
+  )
+  spec.elements.temp!.props!.label = { $state: '/actual' }
+  expect(checkSpec(offlineCatalog, spec)).toContain('which can be null')
 })

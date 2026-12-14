@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import {
   Card,
+  Slider,
+  Stat,
   Switch,
   TextInput,
   createCatalog,
@@ -211,4 +213,115 @@ test('a failed form submission keeps the typed value', async () => {
   expect(actor.store.getSnapshot()).toEqual({
     form: { name: 'First layer', other: 1 },
   })
+})
+
+test('an offline card hydrates and clears only the unavailable source', async () => {
+  const spec: Spec = {
+    root: 'printer',
+    state: { on: null, connection: null, actual: null, target: null },
+    elements: {
+      printer: {
+        type: 'Card',
+        props: { title: 'Printer' },
+        children: ['power', 'status', 'heater'],
+      },
+      power: lamp().elements.lamp!,
+      status: {
+        type: 'Stat',
+        props: { label: 'Connection', value: { $state: '/connection' } },
+        children: [],
+      },
+      heater: {
+        type: 'Slider',
+        props: { label: 'Target', value: { $bindState: '/target' } },
+        children: [],
+        on: {
+          change: {
+            action: 'callTool',
+            params: {
+              tool: 'SetTarget',
+              args: { value: { $state: '/target' } },
+            },
+          },
+        },
+      },
+    },
+    refresh: [
+      {
+        tool: 'HA',
+        onMissing: 'clear',
+        extract: {
+          '/on': { match: 'power: (on|off)', map: { on: true, off: false } },
+        },
+      },
+      {
+        tool: 'Topsail',
+        onMissing: 'clear',
+        extract: {
+          '/connection': { match: '"connection":"([^"]+)"' },
+          '/actual': { match: '"actual":(\\d+)', as: 'number' },
+          '/target': { match: '"target":(\\d+)', as: 'number' },
+        },
+      },
+    ],
+  }
+  const offline = '{"connection":"offline: Can’t reach Moonraker."}'
+  let topsail = offline
+  const h = host()
+  const actor = createViewActor(spec, {
+    ...h,
+    catalog: createCatalog([Card, Switch, Slider, Stat]),
+    onRead: async (tool) => {
+      if (tool === 'HA') return 'power: on'
+      if (topsail === 'timeout') throw new Error('Timed out')
+      return topsail
+    },
+  })
+
+  expect(actor.refused).toBeUndefined()
+  expect(actor.store.get('/target')).toBeNull()
+  await actor.refresh()
+  expect(actor.store.getSnapshot()).toEqual({
+    on: true,
+    connection: 'offline: Can’t reach Moonraker.',
+    actual: null,
+    target: null,
+  })
+  expect(actor.readStatuses()[1]).toMatchObject({
+    kind: 'failed',
+    misses: [{ path: '/actual' }, { path: '/target' }],
+  })
+  const power = press(actor, false)
+  h.settle({ outcome: 'done' })
+  await power
+  expect(actor.store.get('/on')).toBe(false)
+
+  topsail = '{"connection":"ready","actual":49,"target":0}'
+  await actor.refreshRecipe(1)
+  expect(actor.store.getSnapshot()).toEqual({
+    on: false,
+    connection: 'ready',
+    actual: 49,
+    target: 0,
+  })
+  expect(actor.readStatuses()[1]?.kind).toBe('idle')
+
+  topsail = offline
+  await actor.refreshRecipe(1)
+  expect(actor.store.get('/actual')).toBeNull()
+  expect(actor.store.get('/target')).toBeNull()
+
+  topsail = 'timeout'
+  await actor.refresh()
+  expect(actor.store.getSnapshot()).toEqual({
+    on: true,
+    connection: null,
+    actual: null,
+    target: null,
+  })
+  expect(actor.readStatuses()[1]).toMatchObject({
+    kind: 'failed',
+    message: 'Timed out',
+  })
+  expect(actor.phase().kind).toBe('idle')
 })

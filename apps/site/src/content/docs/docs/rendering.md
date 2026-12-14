@@ -122,7 +122,7 @@ From `gencn/react`. Draws one view.
 
 `(tool: string, args: Args, options: CallOptions) => Promise<string>`
 
-Calls a refresh's read tool and resolves to its output as text. If it throws, that recipe reports `failed` with the error’s message and keeps its last good values.
+Calls a refresh's read tool and resolves to its output as text. If it throws, that recipe reports `failed` with the error’s message and follows its [missing-value policy](/gencn/docs/refresh/#sources-that-go-offline).
 
 ### `Notice`
 

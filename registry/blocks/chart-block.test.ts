@@ -58,3 +58,16 @@ test('a trace caps the points and expires them even without a value change', () 
     [{ time: 300_330, values: [311] }],
   )
 })
+
+test('a trace keeps a gap and resumes even at the same temperature', () => {
+  const empty = { points: [] }
+  expect(updateTrace(empty, { time: 10, values: [null] })).toBe(empty)
+  const ready = updateTrace(empty, { time: 20, values: [49] })
+  const offline = updateTrace(ready, { time: 30, values: [null] })
+  const recovered = updateTrace(offline, { time: 40, values: [49] })
+  expect(recovered.points).toEqual([
+    { time: 20, values: [49] },
+    { time: 30, values: [null] },
+    { time: 40, values: [49] },
+  ])
+})
