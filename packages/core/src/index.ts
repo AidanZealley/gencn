@@ -13,6 +13,7 @@ export {
   type CallOptions,
   type GencnPhase,
   type Notice,
+  type ReadStatus,
   type OnAction,
   type OnRead,
   type Unavailable,
@@ -29,6 +30,8 @@ export {
 export { toolPrompt } from './prompt.js'
 export {
   refreshSchema,
+  refreshSpecSchema,
+  refreshRecipes,
   type Extraction,
   type Refresh,
   type Spec,

@@ -21,7 +21,9 @@ export const Chart = defineBlockDef({
       )
       .optional(),
     latest: z
-      .array(z.union([z.number(), z.strictObject({ $state: z.string() })]))
+      .array(
+        z.union([z.number(), z.null(), z.strictObject({ $state: z.string() })]),
+      )
       .min(1)
       .max(5)
       .optional(),

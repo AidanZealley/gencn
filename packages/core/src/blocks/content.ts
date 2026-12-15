@@ -44,7 +44,7 @@ export const Stat = defineBlockDef({
     'count: a label, the value, and an optional unit and caption.',
   props: z.object({
     label: z.string(),
-    value: z.union([z.string(), z.number()]),
+    value: z.union([z.string(), z.number()]).nullable(),
     unit: z.string().optional(),
     caption: z.string().optional(),
   }),

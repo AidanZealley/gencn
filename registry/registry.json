@@ -181,6 +181,24 @@
       }
     },
     {
+      "name": "text-input-block",
+      "type": "registry:component",
+      "title": "Text input block",
+      "description": "Collects text for a generated action.",
+      "dependencies": ["gencn"],
+      "registryDependencies": ["field", "input"],
+      "files": [
+        {
+          "path": "blocks/text-input-block.tsx",
+          "type": "registry:component",
+          "target": "components/generative/text-input-block.tsx"
+        }
+      ],
+      "meta": {
+        "block": "TextInput"
+      }
+    },
+    {
       "name": "slider-block",
       "type": "registry:component",
       "title": "Slider block",

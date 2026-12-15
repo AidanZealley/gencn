@@ -13,6 +13,7 @@ import { headingBlock } from '@/components/generative/heading-block'
 import { imageBlock } from '@/components/generative/image-block'
 import { selectBlock } from '@/components/generative/select-block'
 import { separatorBlock } from '@/components/generative/separator-block'
+import { textInputBlock } from '@/components/generative/text-input-block'
 import { sliderBlock } from '@/components/generative/slider-block'
 import { stackBlock } from '@/components/generative/stack-block'
 import { statBlock } from '@/components/generative/stat-block'
@@ -36,6 +37,7 @@ export const blocks = createBlocks(catalog, [
   badgeBlock,
   switchBlock,
   sliderBlock,
+  textInputBlock,
   selectBlock,
   buttonBlock,
 ])

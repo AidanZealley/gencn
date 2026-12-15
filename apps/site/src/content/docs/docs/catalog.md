@@ -119,6 +119,10 @@ From `gencn`. Returns `def`, typed as a `BlockDef`.
 
 Use `valueProp: 'value'` to name the prop your control edits. When a view wires that control to a tool, gencn checks that the prop uses `$bindState` and that the path starts with a valid value. The component uses the binding to read and write the value, so gencn can restore it on decline.
 
+Set `formValue: true` for a control that collects a value for later submission, such as `TextInput`. The spec must bind its value to an initialized form path. Refresh recipes cannot write that path or an overlapping parent or child path. A button can read the form value into its tool arguments. The value stays in the field if the submission fails.
+
+For a control that edits a live value over time, use `useDraftBinding` from `gencn/react`. Render its `value`, call `edit(next)` during the gesture, and call `commit(next)` before emitting the action. Call `cancel()` on cancellation. The slider uses this pattern so a refresh can update the underlying state while the person drags.
+
 ### `defineBlock(def, component)`
 
 From `gencn/react`. Pairs a definition with its component, and returns a `Block`. The component (a `BlockView`) gets json-render's props:

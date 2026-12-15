@@ -13,7 +13,7 @@ export const Switch = defineBlockDef({
   props: z.object({
     label: z.string(),
     description: z.string().optional(),
-    checked: z.boolean().optional(),
+    checked: z.boolean().nullable().optional(),
     disabled: z.boolean().optional(),
   }),
   events: ['turnOn', 'turnOff', 'change'],
@@ -27,7 +27,7 @@ export const Slider = defineBlockDef({
     'fires once, when the person lets go.',
   props: z.object({
     label: z.string(),
-    value: z.number().optional(),
+    value: z.number().nullable().optional(),
     min: z.number().optional(),
     max: z.number().optional(),
     step: z.number().optional(),
@@ -66,4 +66,18 @@ export const Button = defineBlockDef({
     disabled: z.boolean().optional(),
   }),
   events: ['press'],
+})
+
+export const TextInput = defineBlockDef({
+  name: 'TextInput',
+  valueProp: 'value',
+  formValue: true,
+  description:
+    'Collects text for a separate submit button. Bind value to form state and initialize it to an empty string or known text. The button reads that path for its tool arguments.',
+  props: z.object({
+    label: z.string(),
+    value: z.string(),
+    placeholder: z.string().optional(),
+    disabled: z.boolean().optional(),
+  }),
 })

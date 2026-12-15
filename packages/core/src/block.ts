@@ -16,6 +16,8 @@ export type BlockDef<
   props: Props
   /** The prop that holds the value the person edits. */
   valueProp?: string
+  /** The value is form state that refresh recipes cannot write. */
+  formValue?: boolean
   /** `['default']` when the block takes children. */
   slots?: readonly string[]
   /** Events an element can bind to actions with `on`. All are a person's. */

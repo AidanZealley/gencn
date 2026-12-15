@@ -82,12 +82,17 @@ export function extract(output: string, refresh: Refresh): Extracted[] {
         if (!/^-?\d+(\.\d+)?$/.test(captured)) {
           return { path, snippet, problem: `read "${captured}", not a number` }
         }
-        const value = Number(captured)
-        return {
-          path,
-          value: scale ? Math.round((value * scale[1]) / scale[0]) : value,
-          snippet,
-        }
+        const number = Number(captured)
+        const value = scale
+          ? Math.round((number * scale[1]) / scale[0])
+          : number
+        return Number.isFinite(value)
+          ? { path, value, snippet }
+          : {
+              path,
+              problem: 'read a number outside the supported range',
+              snippet,
+            }
       }
       return { path, value: captured, snippet }
     },

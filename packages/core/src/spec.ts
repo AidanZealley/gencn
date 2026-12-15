@@ -30,24 +30,31 @@ export type Refresh = {
   from?: string
   /** Suggested polling delay in milliseconds. The host decides when to read. */
   suggestedIntervalMs?: number
+  /** Apply each extraction independently and clear unavailable paths to null. */
+  onMissing?: 'clear'
   /** By state path, such as `/kitchen/on`. */
   extract: Record<string, Extraction>
 }
 
 /** A view: a json-render spec, plus how to refresh it, if it can. */
-export type Spec = JsonRenderSpec & { refresh?: Refresh }
+export type Spec = JsonRenderSpec & { refresh?: Refresh | Refresh[] }
+
+export const statePathPattern = /^\/(?:[^~]|~[01])+$/
 
 export const refreshSchema = z.strictObject({
   tool: z.string().min(1),
   args: z.record(z.string(), z.unknown()).optional(),
   suggestedIntervalMs: z.number().int().positive().optional(),
+  onMissing: z.literal('clear').optional(),
   from: z
     .string()
     .regex(/^(\/.*)?$/, 'from is a JSON pointer, such as "/result"')
     .optional(),
   extract: z
     .record(
-      z.string().regex(/^\/./, 'each key is a state path, such as "/on"'),
+      z
+        .string()
+        .regex(statePathPattern, 'each key is a state path, such as "/on"'),
       z.strictObject({
         match: z.string().min(1),
         map: z.record(z.string(), z.unknown()).optional(),
@@ -61,3 +68,18 @@ export const refreshSchema = z.strictObject({
       message: 'extract needs at least one state path',
     }),
 })
+
+/** The spec field accepts older single-recipe cards as well. */
+export const refreshSpecSchema = z.union([
+  refreshSchema,
+  z.array(refreshSchema).min(1),
+])
+
+export function refreshRecipes(refresh: Spec['refresh']): readonly Refresh[] {
+  return Array.isArray(refresh) ? refresh : refresh ? [refresh] : []
+}
+
+/** Both a direct write and a write to an ancestor can change a binding. */
+export function pathsOverlap(a: string, b: string) {
+  return a === b || a.startsWith(b + '/') || b.startsWith(a + '/')
+}

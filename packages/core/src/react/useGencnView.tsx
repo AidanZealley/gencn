@@ -1,12 +1,13 @@
 import {
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
 import { JSONUIProvider, Renderer } from '@json-render/react'
-import { createViewActor, type Unavailable, type ViewHost } from '../actor.js'
-import type { Spec } from '../spec.js'
+import { createViewActor, type ViewHost } from '../actor.js'
+import { refreshRecipes, type Spec } from '../spec.js'
 import type { ViewBlocks } from './blocks.js'
 
 export type GencnViewOptions = ViewHost & {
@@ -24,9 +25,8 @@ export type GencnViewOptions = ViewHost & {
 
 /**
  * Draws a view (see `createViewActor`). Destructure what you need; drawing
- * only `view` is always safe. Every field but `ref` and `refresh` comes
- * from `phase`, and the app words them. The spec is fixed when the view is
- * created; a new spec needs a new `key`.
+ * only `view` is always safe. The app words any feedback it shows.
+ * The spec is fixed when the view is created; a new spec needs a new `key`.
  */
 export function useGencnView(
   spec: Spec,
@@ -48,101 +48,121 @@ export function useGencnView(
   )
   useEffect(() => actor.start(), [actor])
   const phase = useSyncExternalStore(actor.subscribe, actor.phase, actor.phase)
-  const refresh = actor.spec.refresh && onRead ? actor.refresh : undefined
+  const reads = useSyncExternalStore(
+    actor.subscribe,
+    actor.readStatuses,
+    actor.readStatuses,
+  )
+  const refresh = reads.length && onRead ? actor.refresh : undefined
 
-  // The element `ref` is on; only `visible` watches it, so attaching it
-  // never reads again on `mount`.
   const [element, ref] = useState<Element | null>(null)
-  const suggested = actor.spec.refresh?.suggestedIntervalMs
-  const interval =
-    suggested !== undefined &&
-    minRefreshIntervalMs !== undefined &&
-    Number.isFinite(minRefreshIntervalMs) &&
-    minRefreshIntervalMs > 0
-      ? Math.min(Math.max(suggested, minRefreshIntervalMs), 2_147_483_647)
-      : undefined
-  const watched = readOn === 'visible' ? element : null
+  const intervals = useMemo(
+    () =>
+      (actor.refused ? [] : refreshRecipes(actor.spec.refresh)).map(
+        ({ suggestedIntervalMs }) =>
+          suggestedIntervalMs !== undefined &&
+          minRefreshIntervalMs !== undefined &&
+          Number.isFinite(minRefreshIntervalMs) &&
+          minRefreshIntervalMs > 0
+            ? Math.min(
+                Math.max(suggestedIntervalMs, minRefreshIntervalMs),
+                2_147_483_647,
+              )
+            : undefined,
+      ),
+    [actor, minRefreshIntervalMs],
+  )
+
   useEffect(() => {
-    if (!refresh || readOn === 'manual') return
-    if (readOn === 'mount') {
-      void refresh()
-      return
+    if (!refresh || readOn !== 'mount') return
+    // Let React's development setup/cleanup pass finish before reading.
+    let mounted = true
+    queueMicrotask(() => {
+      if (mounted) void refresh()
+    })
+    return () => {
+      mounted = false
     }
-    if (!watched || (interval !== undefined && refreshPaused)) return
-    // Reads as it comes on screen, not on every callback while it stays.
+  }, [refresh, readOn])
+
+  const unavailable = phase.kind === 'unavailable'
+  useEffect(() => {
+    if (!refresh || readOn !== 'visible' || !element || unavailable) return
+
     let visible = false
-    let timer: ReturnType<typeof setInterval> | undefined
-    const updateTimer = () => {
-      const shouldPoll =
-        interval !== undefined &&
-        visible &&
-        !document.hidden &&
-        actor.phase().kind !== 'unavailable'
-      if (shouldPoll && timer === undefined) {
-        timer = setInterval(() => {
-          if (!document.hidden && actor.phase().kind === 'idle')
-            void refresh('automatic')
-        }, interval)
-      } else if (!shouldPoll && timer !== undefined) {
-        clearInterval(timer)
-        timer = undefined
+    let timers: ReturnType<typeof setInterval>[] = []
+    const updateTimers = () => {
+      timers.forEach((timer) => clearInterval(timer))
+      timers = []
+      if (!visible || document.hidden || refreshPaused) return
+      for (const [index, interval] of intervals.entries()) {
+        if (interval !== undefined)
+          timers.push(
+            setInterval(() => {
+              if (!document.hidden) void actor.refreshRecipe(index)
+            }, interval),
+          )
       }
     }
+
     const observer = new IntersectionObserver(([entry]) => {
       const now = !!entry?.isIntersecting
-      if (now && !visible && (interval === undefined || !document.hidden)) {
-        const current = actor.phase().kind
-        if (interval === undefined) void refresh()
-        else if (current === 'idle') void refresh('automatic')
-      }
+      if (now === visible) return
       visible = now
-      updateTimer()
+      if (visible) {
+        for (const [index, interval] of intervals.entries()) {
+          if (interval === undefined || (!refreshPaused && !document.hidden))
+            void actor.refreshRecipe(index)
+        }
+      }
+      updateTimers()
     })
-    observer.observe(watched)
-    if (interval === undefined) return () => observer.disconnect()
-
-    document.addEventListener('visibilitychange', updateTimer)
-    const unsubscribe = actor.subscribe(updateTimer)
+    observer.observe(element)
+    document.addEventListener('visibilitychange', updateTimers)
     return () => {
       observer.disconnect()
-      document.removeEventListener('visibilitychange', updateTimer)
-      unsubscribe()
-      clearInterval(timer)
+      document.removeEventListener('visibilitychange', updateTimers)
+      timers.forEach((timer) => clearInterval(timer))
     }
-  }, [actor, interval, refresh, refreshPaused, readOn, watched])
+  }, [actor, element, intervals, refresh, refreshPaused, readOn, unavailable])
 
   const { registry } = blocks
-  const view: ReactNode = actor.refused ? null : (
-    <div inert={phase.kind !== 'idle'}>
-      <JSONUIProvider
-        registry={registry}
-        store={actor.store}
-        handlers={actor.handlers}
-      >
-        <Renderer spec={actor.spec} registry={registry} />
-      </JSONUIProvider>
-    </div>
+  const inert = phase.kind !== 'idle'
+  const view = useMemo<ReactNode>(
+    () =>
+      actor.refused ? null : (
+        <div inert={inert}>
+          <JSONUIProvider
+            registry={registry}
+            store={actor.store}
+            handlers={actor.handlers}
+          >
+            <Renderer spec={actor.spec} registry={registry} />
+          </JSONUIProvider>
+        </div>
+      ),
+    [actor, inert, registry],
   )
 
   return {
     /** Put on the element that holds the view, for `readOn: 'visible'`. */
     ref: ref as (element: Element | null) => void,
-    /** The view's controls, inert unless idle; null when it's refused. */
+    /** The view's controls. Reads leave the view interactive. */
     view,
-    /** What the view is waiting on, if anything. */
-    busy:
-      phase.kind === 'running' || phase.kind === 'reading'
-        ? phase.kind
-        : undefined,
-    /** Why the last call didn't happen or work. */
+    busy: phase.kind === 'running' ? phase.kind : undefined,
+    refreshing: reads.some((read) => read.kind === 'reading'),
+    reads,
     notice: phase.kind === 'idle' ? phase.notice : undefined,
-    /** Why the view can't be used. */
-    problem: (phase.kind === 'unavailable' ? phase : undefined) as
-      Unavailable | undefined,
-    /** Reads the view's state again; undefined when it has no refresh. */
+    problem: phase.kind === 'unavailable' ? phase : undefined,
+    /** Read every recipe. Undefined if the view has no refresh. */
     refresh,
-    /** The configured interval for visible reads, when enabled. */
-    refreshIntervalMs: readOn === 'visible' && refresh ? interval : undefined,
+    /** Polling intervals in recipe order. Undefined entries aren't polled. */
+    refreshIntervalsMs: readOn === 'visible' && refresh ? intervals : undefined,
+    /** Convenience for existing single-recipe callers. */
+    refreshIntervalMs:
+      readOn === 'visible' && refresh && intervals.length === 1
+        ? intervals[0]
+        : undefined,
     phase,
   }
 }

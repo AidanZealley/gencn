@@ -12,3 +12,4 @@ export { useGencnView, type GencnViewOptions } from './useGencnView.js'
 // For installed blocks whose controls bind state, so apps never import
 // json-render themselves; it stays one copy, gencn's.
 export { useBoundProp } from '@json-render/react'
+export { useDraftBinding } from './useDraftBinding.js'

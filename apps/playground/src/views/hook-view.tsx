@@ -16,7 +16,6 @@ const explained = (problem: Unavailable) =>
     'unknown-block': `Uses blocks this app doesn't have.`,
     'invalid-spec': 'This view is broken.',
     'tool-unavailable': `${'tool' in problem ? problem.tool : 'A tool'} is no longer available.`,
-    'read-failed': `Couldn't read ${'tool' in problem ? problem.tool : 'the house'}.`,
   })[problem.reason]
 
 /**
@@ -25,11 +24,12 @@ const explained = (problem: Unavailable) =>
  * the house each time it comes on screen.
  */
 export function HookView({ spec }: { spec: Spec }) {
-  const { ref, view, busy, notice, problem, refresh } = useGencnView(spec, {
-    blocks,
-    onAction,
-    onRead,
-  })
+  const { ref, view, busy, notice, problem, refresh, refreshing, reads } =
+    useGencnView(spec, {
+      blocks,
+      onAction,
+      onRead,
+    })
 
   return (
     <div ref={ref} className="flex flex-col gap-2">
@@ -40,22 +40,22 @@ export function HookView({ spec }: { spec: Spec }) {
         {problem && (
           <div className="absolute inset-0 grid place-content-center gap-2 p-4 text-center text-sm">
             <p>{explained(problem)}</p>
-            {problem.reason === 'read-failed' && refresh && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void refresh()}
-              >
-                Try again
-              </Button>
-            )}
           </div>
         )}
       </div>
+      {reads.map(
+        (read, index) =>
+          read.kind === 'failed' && (
+            <p key={index} className="text-xs text-destructive">
+              Couldn't refresh {read.tool}
+              {read.message ? `: ${read.message}` : '.'}
+            </p>
+          ),
+      )}
       <div className="flex min-h-8 items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className={cn(notice && 'text-destructive')}>
           {busy === 'running' && 'Working…'}
-          {busy === 'reading' && 'Reading the house…'}
+          {refreshing && 'Refreshing…'}
           {notice && said(notice)}
         </span>
         {refresh && !problem && (

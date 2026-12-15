@@ -109,10 +109,14 @@ export const liveContext = () =>
     ].join('\n'),
   })
 
-export const onRead: OnRead = async (tool, _args, { signal }) => {
-  await later(signal)
+export function readOutput(tool: string) {
   if (tool !== 'GetLiveContext') throw new Error(`No read tool ${tool}.`)
   return liveContext()
+}
+
+export const onRead: OnRead = async (tool, _args, { signal }) => {
+  await later(signal)
+  return readOutput(tool)
 }
 
 /** Runs a call the way HA would, once; the log lists each. */
