@@ -4,6 +4,21 @@
   "homepage": "https://aidanzealley.github.io/gencn",
   "items": [
     {
+      "name": "view",
+      "type": "registry:component",
+      "title": "View",
+      "description": "Shows a generated view and how current it is, with gencn's useGencnView.",
+      "dependencies": ["gencn"],
+      "registryDependencies": ["utils"],
+      "files": [
+        {
+          "path": "blocks/view.tsx",
+          "type": "registry:component",
+          "target": "components/generative/view.tsx"
+        }
+      ]
+    },
+    {
       "name": "card-block",
       "type": "registry:component",
       "title": "Card block",
@@ -186,7 +201,7 @@
       "title": "Text input block",
       "description": "Collects text for a generated action.",
       "dependencies": ["gencn"],
-      "registryDependencies": ["field", "input"],
+      "registryDependencies": ["button", "field", "input"],
       "files": [
         {
           "path": "blocks/text-input-block.tsx",
@@ -242,7 +257,7 @@
       "title": "Button block",
       "description": "Renders the Button block from gencn with your own shadcn components.",
       "dependencies": ["gencn"],
-      "registryDependencies": ["button"],
+      "registryDependencies": ["button", "field"],
       "files": [
         {
           "path": "blocks/button-block.tsx",
@@ -326,6 +341,42 @@
       ],
       "meta": {
         "block": "DataTable"
+      }
+    },
+    {
+      "name": "checkbox-block",
+      "type": "registry:component",
+      "title": "Checkbox block",
+      "description": "Renders the Checkbox block from gencn with your own shadcn components.",
+      "dependencies": ["gencn"],
+      "registryDependencies": ["checkbox", "field", "utils"],
+      "files": [
+        {
+          "path": "blocks/checkbox-block.tsx",
+          "type": "registry:component",
+          "target": "components/generative/checkbox-block.tsx"
+        }
+      ],
+      "meta": {
+        "block": "Checkbox"
+      }
+    },
+    {
+      "name": "progress-block",
+      "type": "registry:component",
+      "title": "Progress block",
+      "description": "Renders the Progress block from gencn with your own shadcn components.",
+      "dependencies": ["gencn"],
+      "registryDependencies": ["progress"],
+      "files": [
+        {
+          "path": "blocks/progress-block.tsx",
+          "type": "registry:component",
+          "target": "components/generative/progress-block.tsx"
+        }
+      ],
+      "meta": {
+        "block": "Progress"
       }
     }
   ]

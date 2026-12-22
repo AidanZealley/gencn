@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useSyncExternalStore } from 'react'
 import { ArrowUp, Palette } from 'lucide-react'
-import type { Spec } from 'gencn'
+import type { Host, Spec } from 'gencn'
 import { useGencnView } from 'gencn/react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -124,10 +124,13 @@ const useDark = () =>
   )
 
 // The views are only watched, never used, so no call ever runs.
-const onAction = async () => ({ outcome: 'done' as const })
+const host: Host = {
+  watch: () => ({ stop: () => {} }),
+  run: async () => ({ outcome: 'done' }),
+}
 
 function View({ spec }: { spec: Spec }) {
-  const { view } = useGencnView(spec, { blocks, onAction })
+  const { view } = useGencnView(spec, { blocks, host })
   return <div className="w-full max-w-sm">{view}</div>
 }
 

@@ -6,7 +6,7 @@ export const Chart = defineBlockDef({
   description:
     'Shows numeric trends with a line chart or compares categories with horizontal or vertical bars. ' +
     'List the series labels in display order. For snapshots, supply rows with a category label and one value per series in the same order. Use null for a missing value. All series share one unit. ' +
-    'For a rolling line trace, use variant "trace" and set latest to one numeric value or read-only state reference per series, for example [{"$state":"/x"},{"$state":"/y"},{"$state":"/z"}]. Omit rows. The chart timestamps the first complete tuple and each change it observes, keeping up to 300 points from the last five minutes. The host supplies the readings.',
+    'For a rolling line trace, use variant "trace" and set latest to one numeric value or read-only state reference per series, for example [{"$state":"/x"},{"$state":"/y"}]. Omit rows. The chart timestamps the first complete tuple and each change it observes, keeping up to 300 points from the last five minutes. The host supplies the readings.',
   props: z.object({
     title: z.string(),
     variant: z.enum(['line', 'bar-horizontal', 'bar-vertical', 'trace']),
@@ -20,13 +20,7 @@ export const Chart = defineBlockDef({
         }),
       )
       .optional(),
-    latest: z
-      .array(
-        z.union([z.number(), z.null(), z.strictObject({ $state: z.string() })]),
-      )
-      .min(1)
-      .max(5)
-      .optional(),
+    latest: z.array(z.number().nullable()).min(1).max(5).optional(),
   }),
 })
 

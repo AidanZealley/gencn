@@ -1,5 +1,5 @@
 // gencn's renderer. React is an optional peer of gencn: only this
-// subpath needs it. The view itself is the React-free `createViewActor`.
+// subpath needs it.
 export {
   createBlocks,
   defineBlock,
@@ -8,8 +8,11 @@ export {
   type ExactCover,
   type ViewBlocks,
 } from './blocks.js'
-export { useGencnView, type GencnViewOptions } from './useGencnView.js'
-// For installed blocks whose controls bind state, so apps never import
+export {
+  useGencnView,
+  type GencnView,
+  type GencnViewOptions,
+} from './useGencnView.js'
+// For blocks whose controls change something, so apps never import
 // json-render themselves; it stays one copy, gencn's.
-export { useBoundProp } from '@json-render/react'
-export { useDraftBinding } from './useDraftBinding.js'
+export { useAction, useControl } from './useControl.js'

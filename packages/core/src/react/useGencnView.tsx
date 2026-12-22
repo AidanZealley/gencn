@@ -1,168 +1,134 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
 import { JSONUIProvider, Renderer } from '@json-render/react'
-import { createViewActor, type ViewHost } from '../actor.js'
-import { refreshRecipes, type Spec } from '../spec.js'
+import { checkSpec } from '../check.js'
+import { directives } from '../expressions.js'
+import type { Host, SourceStatus } from '../host.js'
+import type { Spec } from '../spec.js'
+import { createView } from '../view.js'
 import type { ViewBlocks } from './blocks.js'
 
-export type GencnViewOptions = ViewHost & {
-  blocks: ViewBlocks
+export type GencnViewOptions = { blocks: ViewBlocks; host: Host }
+
+export type GencnView = {
   /**
-   * When to read the view's state: each time `ref`'s element comes on
-   * screen (default), once when the view mounts, or only on `refresh()`.
+   * Optional. Put it on an element, and the view follows its sources only
+   * while that's on screen. Without it, it follows them while it's mounted.
    */
-  readOn?: 'visible' | 'mount' | 'manual'
-  /** Opt in to suggested intervals for visible views, with this minimum. */
-  minRefreshIntervalMs?: number
-  /** Suspend automatic reads for views with an enabled interval. */
-  refreshPaused?: boolean
+  ref: (element: Element | null) => void
+  /** The view, or null when there's a `problem`. */
+  view: ReactNode
+  /** How current each of the spec's sources is, by name. The app words it. */
+  sources: Readonly<Record<string, SourceStatus>>
+  /** Why the spec can't be drawn: `checkSpec`'s text, written for a model. */
+  problem?: string
+}
+
+let opened = 0
+
+/** Everything that lasts as long as one spec, drawn afresh for the next. */
+function open(
+  content: string,
+  spec: Spec,
+  { catalog, registry }: ViewBlocks,
+  host: Host,
+) {
+  const problem = checkSpec(catalog, spec)
+  const live = createView(
+    problem === undefined ? spec : { root: '', elements: {} },
+    host,
+  )
+  const view: ReactNode =
+    problem === undefined ? (
+      <JSONUIProvider
+        // Its own, so nothing typed or asked for in the last one carries over.
+        key={++opened}
+        registry={registry}
+        store={live.store}
+        handlers={live.handlers}
+        directives={directives}
+      >
+        <Renderer spec={spec} registry={registry} />
+      </JSONUIProvider>
+    ) : null
+  return { content, problem, live, view }
 }
 
 /**
- * Draws a view (see `createViewActor`). Destructure what you need; drawing
- * only `view` is always safe. The app words any feedback it shows.
- * The spec is fixed when the view is created; a new spec needs a new `key`.
+ * Draws a view and keeps it live, while it's mounted and the page is
+ * visible. A spec that says something else is a new view, which starts
+ * again; an equal one changes nothing. `blocks` is read when a view starts.
  */
 export function useGencnView(
   spec: Spec,
-  {
-    blocks,
-    onAction,
-    onRead,
-    readOn = 'visible',
-    minRefreshIntervalMs,
-    refreshPaused,
-  }: GencnViewOptions,
-) {
-  const [actor] = useState(() =>
-    createViewActor(spec, { onAction, onRead, catalog: blocks.catalog }),
-  )
-  useEffect(
-    () => actor.setHost({ onAction, onRead }),
-    [actor, onAction, onRead],
-  )
-  useEffect(() => actor.start(), [actor])
-  const phase = useSyncExternalStore(actor.subscribe, actor.phase, actor.phase)
-  const reads = useSyncExternalStore(
-    actor.subscribe,
-    actor.readStatuses,
-    actor.readStatuses,
-  )
-  const refresh = reads.length && onRead ? actor.refresh : undefined
-
-  const [element, ref] = useState<Element | null>(null)
-  const intervals = useMemo(
-    () =>
-      (actor.refused ? [] : refreshRecipes(actor.spec.refresh)).map(
-        ({ suggestedIntervalMs }) =>
-          suggestedIntervalMs !== undefined &&
-          minRefreshIntervalMs !== undefined &&
-          Number.isFinite(minRefreshIntervalMs) &&
-          minRefreshIntervalMs > 0
-            ? Math.min(
-                Math.max(suggestedIntervalMs, minRefreshIntervalMs),
-                2_147_483_647,
-              )
-            : undefined,
-      ),
-    [actor, minRefreshIntervalMs],
-  )
-
+  { blocks, host }: GencnViewOptions,
+): GencnView {
+  const latest = useRef(host)
   useEffect(() => {
-    if (!refresh || readOn !== 'mount') return
-    // Let React's development setup/cleanup pass finish before reading.
-    let mounted = true
-    queueMicrotask(() => {
-      if (mounted) void refresh()
-    })
-    return () => {
-      mounted = false
-    }
-  }, [refresh, readOn])
+    latest.current = host
+  }, [host])
+  const [through] = useState<Host>(() => ({
+    watch: (source, onUpdate) => latest.current.watch(source, onUpdate),
+    run: (tool, args) => latest.current.run(tool, args),
+  }))
 
-  const unavailable = phase.kind === 'unavailable'
-  useEffect(() => {
-    if (!refresh || readOn !== 'visible' || !element || unavailable) return
-
-    let visible = false
-    let timers: ReturnType<typeof setInterval>[] = []
-    const updateTimers = () => {
-      timers.forEach((timer) => clearInterval(timer))
-      timers = []
-      if (!visible || document.hidden || refreshPaused) return
-      for (const [index, interval] of intervals.entries()) {
-        if (interval !== undefined)
-          timers.push(
-            setInterval(() => {
-              if (!document.hidden) void actor.refreshRecipe(index)
-            }, interval),
-          )
-      }
-    }
-
-    const observer = new IntersectionObserver(([entry]) => {
-      const now = !!entry?.isIntersecting
-      if (now === visible) return
-      visible = now
-      if (visible) {
-        for (const [index, interval] of intervals.entries()) {
-          if (interval === undefined || (!refreshPaused && !document.hidden))
-            void actor.refreshRecipe(index)
-        }
-      }
-      updateTimers()
-    })
-    observer.observe(element)
-    document.addEventListener('visibilitychange', updateTimers)
-    return () => {
-      observer.disconnect()
-      document.removeEventListener('visibilitychange', updateTimers)
-      timers.forEach((timer) => clearInterval(timer))
-    }
-  }, [actor, element, intervals, refresh, refreshPaused, readOn, unavailable])
-
-  const { registry } = blocks
-  const inert = phase.kind !== 'idle'
-  const view = useMemo<ReactNode>(
-    () =>
-      actor.refused ? null : (
-        <div inert={inert}>
-          <JSONUIProvider
-            registry={registry}
-            store={actor.store}
-            handlers={actor.handlers}
-          >
-            <Renderer spec={actor.spec} registry={registry} />
-          </JSONUIProvider>
-        </div>
-      ),
-    [actor, inert, registry],
+  const content = useMemo(() => JSON.stringify(spec), [spec])
+  const [current, setCurrent] = useState(() =>
+    open(content, spec, blocks, through),
   )
-
-  return {
-    /** Put on the element that holds the view, for `readOn: 'visible'`. */
-    ref: ref as (element: Element | null) => void,
-    /** The view's controls. Reads leave the view interactive. */
-    view,
-    busy: phase.kind === 'running' ? phase.kind : undefined,
-    refreshing: reads.some((read) => read.kind === 'reading'),
-    reads,
-    notice: phase.kind === 'idle' ? phase.notice : undefined,
-    problem: phase.kind === 'unavailable' ? phase : undefined,
-    /** Read every recipe. Undefined if the view has no refresh. */
-    refresh,
-    /** Polling intervals in recipe order. Undefined entries aren't polled. */
-    refreshIntervalsMs: readOn === 'visible' && refresh ? intervals : undefined,
-    /** Convenience for existing single-recipe callers. */
-    refreshIntervalMs:
-      readOn === 'visible' && refresh && intervals.length === 1
-        ? intervals[0]
-        : undefined,
-    phase,
+  if (current.content !== content) {
+    setCurrent(open(content, spec, blocks, through))
   }
+  const { live, view, problem } = current
+  const sources = useSyncExternalStore(
+    live.subscribe,
+    live.statuses,
+    live.statuses,
+  )
+
+  // Undefined until the app uses `ref`; null while its element is gone.
+  const held = useRef<Element | null | undefined>(undefined)
+  const [element, setElement] = useState(held.current)
+  const ref = useCallback((next: Element | null) => {
+    held.current = next
+    setElement(next)
+  }, [])
+
+  useEffect(() => {
+    // Gone, or just attached: this runs again once that's rendered.
+    if (element === null || element !== held.current) return
+    let stop: (() => void) | undefined
+    let onScreen = element === undefined
+    const update = () => {
+      if (onScreen && !document.hidden) {
+        stop ??= live.start()
+      } else {
+        stop?.()
+        stop = undefined
+      }
+    }
+    const observer =
+      element &&
+      new IntersectionObserver((entries) => {
+        onScreen = !!entries.at(-1)?.isIntersecting
+        update()
+      })
+    if (element) observer?.observe(element)
+    document.addEventListener('visibilitychange', update)
+    update()
+    return () => {
+      observer?.disconnect()
+      document.removeEventListener('visibilitychange', update)
+      stop?.()
+    }
+  }, [element, live])
+
+  return { ref, view, sources, ...(problem !== undefined && { problem }) }
 }

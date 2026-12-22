@@ -59,7 +59,7 @@ export default defineConfig({
             'docs/layers',
             'docs/catalog',
             'docs/rendering',
-            'docs/refresh',
+            'docs/live-data',
             'docs/blocks',
             'docs/playground',
           ],

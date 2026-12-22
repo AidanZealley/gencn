@@ -6,11 +6,13 @@ import { buttonBlock } from '@/components/generative/button-block'
 import { cardBlock } from '@/components/generative/card-block'
 import { carouselBlock } from '@/components/generative/carousel-block'
 import { chartBlock } from '@/components/generative/chart-block'
+import { checkboxBlock } from '@/components/generative/checkbox-block'
 import { collapsibleBlock } from '@/components/generative/collapsible-block'
 import { dataTableBlock } from '@/components/generative/data-table-block'
 import { gridBlock } from '@/components/generative/grid-block'
 import { headingBlock } from '@/components/generative/heading-block'
 import { imageBlock } from '@/components/generative/image-block'
+import { progressBlock } from '@/components/generative/progress-block'
 import { selectBlock } from '@/components/generative/select-block'
 import { separatorBlock } from '@/components/generative/separator-block'
 import { textInputBlock } from '@/components/generative/text-input-block'
@@ -34,7 +36,9 @@ export const blocks = createBlocks(catalog, [
   textBlock,
   imageBlock,
   statBlock,
+  progressBlock,
   badgeBlock,
+  checkboxBlock,
   switchBlock,
   sliderBlock,
   textInputBlock,

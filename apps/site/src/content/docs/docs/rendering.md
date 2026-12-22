@@ -1,175 +1,162 @@
 ---
 title: Rendering
-description: Draw a view with the useGencnView hook, in your app's own words, and ask for approval inside onAction.
+description: Use the ready-made view, or build your own container from useGencnView's parts, and ask for approval in your own UI.
 ---
 
-## `useGencnView`
+There are two ways to show a view:
 
-```tsx
-const { ref, view, busy, notice, problem, refresh } = useGencnView(spec, {
-  blocks,
-  onAction,
-  onRead,
-})
+- **`View`**, from the registry: the view, and a line saying how current it is. Start here.
+- **`useGencnView`**, from the package: the parts, for a container of your own.
+
+`View` is a small file built on `useGencnView`, installed into your app. Edit it, or replace it.
+
+## The ready-made view
+
+```sh
+npx shadcn add @gencn/view
 ```
 
-Take only what you need. Drawing `view` alone is always safe.
+```tsx
+import { View } from '@/components/generative/view'
 
-- `ref`: put it on the element that holds the view, so it can read when it comes on screen.
-- `view`: the view's controls, inert while an action runs or the view is unavailable. `null` when the spec was refused.
-- `busy`: `running` while an action is in flight.
-- `notice`: why the last call didn't happen or work, with a `code` (`failed` or `declined`), the `tool`, and the tool's `message`, if any.
-- `problem`: why the view can't be used, with a `reason`: `unknown-block`, `invalid-spec`, `tool-unavailable`.
-- `refresh`: reads the view's state again. Undefined when the view has no [refresh](/gencn/docs/refresh/) or there's no `onRead`.
-- `refreshing`: whether any recipe has a read that can still apply.
-- `reads`: one read status per recipe, in recipe order.
-- `phase`: the card’s action or availability state.
+;<View spec={spec} blocks={blocks} host={host} />
+```
 
-These carry codes, not English. Your app words them:
+`host` is how your app follows sources and runs tools: `{ watch, run }`. See [Live data](/gencn/docs/live-data/#follow-a-source) for `watch`, and [below](#run) for `run`.
+
+A spec that can't be drawn shows a short message, and the reason goes to the console.
+
+## Your own container
+
+`useGencnView` gives you four parts, to put where you like:
+
+| Part      | What it's for                                                                                 |
+| --------- | --------------------------------------------------------------------------------------------- |
+| `view`    | The view. `null` when there's a `problem`.                                                    |
+| `sources` | How current each source is, by name. See [How current a view is](#how-current-a-view-is).     |
+| `problem` | Why the spec can't be drawn. It's `checkSpec`'s text, written for a model.                    |
+| `ref`     | Optional. Put it on an element, and the view follows its sources only while that's on screen. |
+
+This card has its status in the header, and can be collapsed. Collapsed, it stops following its sources:
 
 ```tsx
-function HomeView({ spec }: { spec: Spec }) {
-  const { ref, view, busy, notice, problem, refresh } = useGencnView(spec, {
-    blocks,
-    onAction,
-    onRead,
-  })
+import { useState } from 'react'
+import type { Spec } from 'gencn'
+import { useGencnView } from 'gencn/react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { blocks } from './blocks'
+import { host } from './host'
+
+type ViewCardProps = {
+  title: string
+  spec: Spec
+  onAskToFix: (problem: string) => void
+}
+
+export function ViewCard({ title, spec, onAskToFix }: ViewCardProps) {
+  const [open, setOpen] = useState(true)
+  const { ref, view, sources, problem } = useGencnView(spec, { blocks, host })
+
+  if (problem !== undefined) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>This card didn't work</CardTitle>
+        </CardHeader>
+        <CardFooter>
+          <Button onClick={() => onAskToFix(problem)}>Ask for a fix</Button>
+        </CardFooter>
+      </Card>
+    )
+  }
+
+  const statuses = Object.values(sources)
+  const stale = statuses.find((source) => source.kind === 'stale')
+  const failed = statuses.find((source) => source.kind === 'failed')
+  const loading = statuses.some((source) => source.kind === 'loading')
+  const lost = stale ?? failed
+
   return (
-    <div ref={ref}>
-      {view}
-      {busy && <p>Working…</p>}
-      {notice && <p role="alert">{notice.tool} didn't work.</p>}
-      {problem && <p>This view can't be used right now.</p>}
-      {refresh && (
-        <button disabled={!!busy} onClick={() => void refresh()}>
-          Refresh
-        </button>
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardAction>
+          <Badge variant={lost ? 'destructive' : 'secondary'}>
+            {lost ? 'Offline' : loading ? 'Loading' : 'Live'}
+          </Badge>
+          <Button variant="ghost" size="sm" onClick={() => setOpen(!open)}>
+            {open ? 'Hide' : 'Show'}
+          </Button>
+        </CardAction>
+      </CardHeader>
+      {open && <CardContent ref={ref}>{view}</CardContent>}
+      {lost && (
+        <CardFooter>
+          {lost.problem}
+          {stale &&
+            ` Last updated at ${new Date(stale.at).toLocaleTimeString()}.`}
+        </CardFooter>
       )}
-    </div>
+    </Card>
   )
 }
 ```
 
-The spec is fixed when the view is created. Give a new spec a new `key`.
+### When it's live
 
-## `onAction`
+A view follows its sources while it's mounted and the page is visible. With `ref`, the element must also be on screen, so a long chat only updates what the person can see. Taking the element away pauses it too.
 
-Runs one tool call. It's called with the tool's name, its arguments, and an options object holding `signal`. It resolves to one of:
+The view's data and form fields outlast that: they belong to the component that calls the hook.
 
-| Outcome                                | What the view does                                |
-| -------------------------------------- | ------------------------------------------------- |
-| `{ outcome: 'done' }`                  | Keeps what the person chose.                      |
-| `{ outcome: 'failed', message? }`      | Reverts the control and sets a `failed` notice.   |
-| `{ outcome: 'declined' }`              | Reverts the control and sets a `declined` notice. |
-| `{ outcome: 'unavailable', message? }` | Shows the view as unavailable.                    |
+### When the spec changes
 
-An action runs at most once. `signal` is an [`AbortSignal`](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal) that aborts when the view unmounts, which means the view has stopped waiting. It doesn't cancel the call: let the tool finish, but stop anything that only matters to the view, such as asking the person.
+A spec that says something else starts a new view, with nothing kept from the last. An equal one changes nothing, so you can parse it again on each render.
+
+## `run`
+
+Runs one tool call, when someone uses a control. It resolves to one of:
+
+| Outcome                           | What the control does                      |
+| --------------------------------- | ------------------------------------------ |
+| `{ outcome: 'done' }`             | Keeps what the person chose.               |
+| `{ outcome: 'failed', message? }` | Goes back, and shows `message` underneath. |
+| `{ outcome: 'declined' }`         | Goes back.                                 |
+
+If `run` throws, the call counts as `failed`, with the error's message. A call that has started isn't cancelled when the view goes away.
 
 ## Approval
 
-A view never asks the person anything. Your app decides which calls need approval, from the tool and its arguments, and asks in its own UI inside `onAction`. Here `needsApproval` and `askPerson` are your app's own functions:
+A view never asks the person anything. Your app decides which calls need approval, and asks in its own UI inside `run`. Here `needsApproval` and `askPerson` are your app's own functions:
 
 ```ts
-const onAction: OnAction = async (tool, args, { signal }) => {
-  if (needsApproval(tool) && !(await askPerson(tool, args, signal))) {
+const run: Host['run'] = async (tool, args) => {
+  if (needsApproval(tool) && !(await askPerson(tool, args))) {
     return { outcome: 'declined' }
   }
   return runTool(tool, args)
 }
 ```
 
-The view stays busy while you ask. If `signal` aborts first, the view has gone, so close the prompt and treat it as a no.
+Only the control that was used waits while you ask.
 
-## API reference
+## How current a view is
 
-### `useGencnView(spec, options)`
+Each of `sources` is a `SourceStatus`, for your app to word:
 
-From `gencn/react`. Draws one view.
+| `kind`    | Fields          | When                                                         |
+| --------- | --------------- | ------------------------------------------------------------ |
+| `loading` |                 | It hasn't answered yet.                                      |
+| `live`    | `at`            | Its value, from `at`, is the latest.                         |
+| `stale`   | `at`, `problem` | It can't be reached. Its last value, from `at`, still shows. |
+| `failed`  | `problem`       | It can't be reached, and never had a value.                  |
 
-| Option     | Type                               | Default     | Description                                                                                        |
-| ---------- | ---------------------------------- | ----------- | -------------------------------------------------------------------------------------------------- |
-| `blocks`   | `ViewBlocks`                       |             | From [`createBlocks`](/gencn/docs/catalog/#createblockscatalog-blocks).                            |
-| `onAction` | `OnAction`                         |             | Runs a tool call when someone uses a control.                                                      |
-| `onRead`   | `OnRead`                           |             | Calls a [refresh](/gencn/docs/refresh/)'s read tool. Without it, views never refresh.              |
-| `readOn`   | `'visible' \| 'mount' \| 'manual'` | `'visible'` | When to refresh: each time `ref`'s element comes on screen, once on mount, or only on `refresh()`. |
-
-| Returns              | Type                                   | Description                                                             |
-| -------------------- | -------------------------------------- | ----------------------------------------------------------------------- |
-| `ref`                | `(element: Element \| null) => void`   | Put it on the element holding the view, for `readOn: 'visible'`.        |
-| `view`               | `ReactNode`                            | The view. Reads leave it interactive. `null` when the spec was refused. |
-| `busy`               | `'running' \| undefined`               | Whether an action is running.                                           |
-| `notice`             | `Notice \| undefined`                  | Why the last call didn't happen or work.                                |
-| `problem`            | `Unavailable \| undefined`             | Why the view can't be used.                                             |
-| `refresh`            | `(() => Promise<void>) \| undefined`   | Reads the state again. Undefined without a refresh or `onRead`.         |
-| `refreshing`         | `boolean`                              | Whether an eligible read is in flight.                                  |
-| `reads`              | `readonly ReadStatus[]`                | Per-recipe status in spec order.                                        |
-| `refreshIntervalsMs` | `(number \| undefined)[] \| undefined` | Polling intervals in recipe order for visible reads.                    |
-| `phase`              | `GencnPhase`                           | The value `busy`, `notice` and `problem` come from.                     |
-
-`GencnViewOptions` is the options' type.
-
-### `OnAction`
-
-`(tool: string, args: Args, options: CallOptions) => Promise<ActionOutcome>`
-
-- `tool`: the tool's name, as the spec's `callTool` wrote it.
-- `args`: its arguments (`Args` is `Record<string, unknown>`), with any state they read filled in.
-- `options.signal`: aborts when the view stops waiting. `CallOptions` is `{ signal: AbortSignal }`.
-
-`ActionOutcome` is one of the four outcomes in the [table above](#onaction). If `onAction` throws, the call counts as `failed`, with the error's message.
-
-### `OnRead`
-
-`(tool: string, args: Args, options: CallOptions) => Promise<string>`
-
-Calls a refresh's read tool and resolves to its output as text. If it throws, that recipe reports `failed` with the error’s message and follows its [missing-value policy](/gencn/docs/refresh/#sources-that-go-offline).
-
-### `Notice`
-
-| Field     | Type                     | Description                 |
-| --------- | ------------------------ | --------------------------- |
-| `code`    | `'failed' \| 'declined'` | Which outcome it came from. |
-| `tool`    | `string`                 | The tool that was called.   |
-| `message` | `string?`                | The tool's own text.        |
-
-### `Unavailable`
-
-Each `reason` carries its own fields:
-
-| `reason`           | Fields             | When                                                                                              |
-| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------- |
-| `unknown-block`    | `blocks: string[]` | The spec uses blocks your catalog doesn't have.                                                   |
-| `invalid-spec`     | `problems: string` | The spec fails [`checkSpec`](/gencn/docs/catalog/#what-checkspec-checks); `problems` is its text. |
-| `tool-unavailable` | `tool`, `message?` | `onAction` returned `unavailable`.                                                                |
-
-### `GencnPhase`
-
-What a view is doing. `kind` is one of:
-
-- `idle`, with the last `notice`, if any.
-- `running`, with the `tool`.
-- `unavailable`, with the fields of an `Unavailable`.
-
-### `ReadStatus`
-
-Each entry names the recipe’s `tool`. Its `kind` is `idle`, `reading`, `superseded`, or `failed`. A superseded request still occupies its recipe’s slot, but its result and any error are ignored. A failure includes extraction `misses` or an error `message`.
-
-### `createViewActor(spec, options)`
-
-The view without React, which `useGencnView` is drawn on. Use it to draw views with another renderer. `options` is `{ catalog, onAction, onRead? }` (`ViewHost` is `{ onAction, onRead? }`). It returns a `ViewActor`:
-
-| Member                 | Description                                                                                          |
-| ---------------------- | ---------------------------------------------------------------------------------------------------- |
-| `spec`                 | The spec as drawn.                                                                                   |
-| `refused`              | An `Unavailable` when the spec can't be drawn, fixed at creation.                                    |
-| `store`                | json-render's state store for the view.                                                              |
-| `handlers`             | json-render's action handlers, `{ callTool }`.                                                       |
-| `phase()`              | The current `GencnPhase`.                                                                            |
-| `subscribe(listener)`  | Calls `listener` when the phase or read status changes. Returns an unsubscribe function.             |
-| `refresh()`            | Reads the state again. Does nothing without a refresh or `onRead`.                                   |
-| `refreshRecipe(index)` | Reads one recipe by its zero-based index.                                                            |
-| `readStatuses()`       | Returns the current read status snapshot in recipe order.                                            |
-| `setHost(host)`        | Replaces `onAction` and `onRead`, for the next call or read.                                         |
-| `start()`              | Starts waiting for results. Returns `stop`, which aborts `signal` without cancelling a started call. |
-
-When a call doesn't succeed, the `callTool` handler rejects with a `ViewCallError`, so a spec's `onError` runs. Its `code` is `busy` (the view was already doing something, so the control reverted), `failed`, `declined`, `unavailable` or `stopped`, with the `tool` and a `message`.
+`at` is a time in milliseconds.

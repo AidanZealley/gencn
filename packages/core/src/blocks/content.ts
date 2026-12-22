@@ -60,3 +60,12 @@ export const Badge = defineBlockDef({
     variant: badgeVariant.optional(),
   }),
 })
+
+export const Progress = defineBlockDef({
+  name: 'Progress',
+  description: 'How far along something is, from 0 to 1, with its percentage.',
+  props: z.object({
+    label: z.string(),
+    value: z.number().nullable(),
+  }),
+})
