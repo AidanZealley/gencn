@@ -10,7 +10,7 @@ pnpm add gencn
 ```
 
 Map the registry in `components.json`, then install blocks with the shadcn
-CLI (`npx shadcn add @gencn/switch-block`):
+CLI (`npx shadcn add @gencn/view @gencn/switch-block`):
 
 ```json
 "registries": {
@@ -30,15 +30,20 @@ const host: Host = {
   run: async (tool, args) => runTool(tool, args),
 }
 
-const { ref, view, sources } = useGencnView(spec, { blocks, host })
+// The registry's ready-made container. For your own, `useGencnView` gives
+// you its parts: { ref, view, sources, problem }.
+<View spec={spec} blocks={blocks} host={host} />
 ```
+
+`prepareSpec(catalog, input, { canRead, canCall, read })` checks what a model
+sent, and gives back a spec to show or a problem for it to fix.
 
 A spec's `data` names its sources, in your app's own terms. Each one's whole
 JSON value is at `/data/<name>` in the view's state. A control shows a change
 at once, and goes back with the reason if the tool fails.
 
 - `gencn` (React-free): block definitions, `createCatalog`, `toolPrompt`,
-  `checkSpec`, `checkData` and `poll`.
+  `prepareSpec` and `poll`.
 - `gencn/react`: `defineBlock`, `createBlocks`, `useGencnView`, and
   `useControl` and `useAction` for your own blocks.
 

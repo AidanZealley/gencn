@@ -4,6 +4,21 @@
   "homepage": "https://aidanzealley.github.io/gencn",
   "items": [
     {
+      "name": "view",
+      "type": "registry:component",
+      "title": "View",
+      "description": "Shows a generated view and how current it is, with gencn's useGencnView.",
+      "dependencies": ["gencn"],
+      "registryDependencies": ["utils"],
+      "files": [
+        {
+          "path": "blocks/view.tsx",
+          "type": "registry:component",
+          "target": "components/generative/view.tsx"
+        }
+      ]
+    },
+    {
       "name": "card-block",
       "type": "registry:component",
       "title": "Card block",

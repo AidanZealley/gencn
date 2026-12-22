@@ -1,30 +1,125 @@
 ---
 title: Rendering
-description: Draw a view with the useGencnView hook, run its tools, and ask for approval in your own UI.
+description: Use the ready-made view, or build your own container from useGencnView's parts, and ask for approval in your own UI.
 ---
 
-## `useGencnView`
+There are two ways to show a view:
+
+- **`View`**, from the registry: the view, and a line saying how current it is. Start here.
+- **`useGencnView`**, from the package: the parts, for a container of your own.
+
+`View` is a small file built on `useGencnView`, installed into your app. Edit it, or replace it.
+
+## The ready-made view
+
+```sh
+npx shadcn add @gencn/view
+```
 
 ```tsx
-import type { Host, Spec } from 'gencn'
+import { View } from '@/components/generative/view'
+
+;<View spec={spec} blocks={blocks} host={host} />
+```
+
+`host` is how your app follows sources and runs tools: `{ watch, run }`. See [Live data](/gencn/docs/live-data/#follow-a-source) for `watch`, and [below](#run) for `run`.
+
+A spec that can't be drawn shows a short message, and the reason goes to the console.
+
+## Your own container
+
+`useGencnView` gives you four parts, to put where you like:
+
+| Part      | What it's for                                                                                 |
+| --------- | --------------------------------------------------------------------------------------------- |
+| `view`    | The view. `null` when there's a `problem`.                                                    |
+| `sources` | How current each source is, by name. See [How current a view is](#how-current-a-view-is).     |
+| `problem` | Why the spec can't be drawn. It's `checkSpec`'s text, written for a model.                    |
+| `ref`     | Optional. Put it on an element, and the view follows its sources only while that's on screen. |
+
+This card has its status in the header, and can be collapsed. Collapsed, it stops following its sources:
+
+```tsx
+import { useState } from 'react'
+import type { Spec } from 'gencn'
 import { useGencnView } from 'gencn/react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 import { blocks } from './blocks'
+import { host } from './host'
 
-const host: Host = { watch, run }
+type ViewCardProps = {
+  title: string
+  spec: Spec
+  onAskToFix: (problem: string) => void
+}
 
-function View({ spec }: { spec: Spec }) {
+export function ViewCard({ title, spec, onAskToFix }: ViewCardProps) {
+  const [open, setOpen] = useState(true)
   const { ref, view, sources, problem } = useGencnView(spec, { blocks, host })
-  if (problem) return <p>This view is broken.</p>
-  return <div ref={ref}>{view}</div>
+
+  if (problem !== undefined) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>This card didn't work</CardTitle>
+        </CardHeader>
+        <CardFooter>
+          <Button onClick={() => onAskToFix(problem)}>Ask for a fix</Button>
+        </CardFooter>
+      </Card>
+    )
+  }
+
+  const statuses = Object.values(sources)
+  const stale = statuses.find((source) => source.kind === 'stale')
+  const failed = statuses.find((source) => source.kind === 'failed')
+  const loading = statuses.some((source) => source.kind === 'loading')
+  const lost = stale ?? failed
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardAction>
+          <Badge variant={lost ? 'destructive' : 'secondary'}>
+            {lost ? 'Offline' : loading ? 'Loading' : 'Live'}
+          </Badge>
+          <Button variant="ghost" size="sm" onClick={() => setOpen(!open)}>
+            {open ? 'Hide' : 'Show'}
+          </Button>
+        </CardAction>
+      </CardHeader>
+      {open && <CardContent ref={ref}>{view}</CardContent>}
+      {lost && (
+        <CardFooter>
+          {lost.problem}
+          {stale &&
+            ` Last updated at ${new Date(stale.at).toLocaleTimeString()}.`}
+        </CardFooter>
+      )}
+    </Card>
+  )
 }
 ```
 
-- `ref`: put it on the element that holds the view. The view follows its [sources](/gencn/docs/live-data/) only while that's on screen, so without it nothing is live.
-- `view`: the view. `null` when there's a `problem`.
-- `sources`: how current each source is, by name.
-- `problem`: why the spec can't be drawn. It's `checkSpec`'s text, written for a model.
+### When it's live
 
-The spec is fixed when the view is created. Give a new spec a new `key`.
+A view follows its sources while it's mounted and the page is visible. With `ref`, the element must also be on screen, so a long chat only updates what the person can see. Taking the element away pauses it too.
+
+The view's data and form fields outlast that: they belong to the component that calls the hook.
+
+### When the spec changes
+
+A spec that says something else starts a new view, with nothing kept from the last. An equal one changes nothing, so you can parse it again on each render.
 
 ## `run`
 

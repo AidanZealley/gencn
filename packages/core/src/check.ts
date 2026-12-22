@@ -208,7 +208,15 @@ export function checkSpec(catalog: Catalog, spec: unknown) {
   const data = dataSchema.safeParse(valid.data)
   const problems = [
     ...validateSpec(valid)
-      .issues.filter(({ severity }) => severity === 'error')
+      .issues.filter(
+        ({ severity, code, elementKey }) =>
+          severity === 'error' &&
+          // It looks for every list in `state`; a source's isn't there.
+          !(
+            code === 'repeat_state_mismatch' &&
+            isDataPath(String(valid.elements[elementKey!]?.repeat?.statePath))
+          ),
+      )
       .map(({ message }) => message),
     ...(data.success
       ? []

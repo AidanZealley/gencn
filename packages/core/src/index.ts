@@ -7,9 +7,10 @@ export { z } from 'zod'
 export { CALL_TOOL, createCatalog, type Catalog } from './catalog.js'
 export { toolPrompt, type ToolPromptOptions } from './prompt.js'
 export { isDataPath, type Source, type Spec } from './spec.js'
-export { autoFix, checkSpec, isExpression } from './check.js'
+export { prepareSpec, type Prepared, type PrepareOptions } from './prepare.js'
+export { checkSpec, isExpression } from './check.js'
 export { checkData } from './check-data.js'
-export { toolCalls, viewTools, type ToolCall } from './calls.js'
+export { toolCalls, type ToolCall } from './calls.js'
 export type {
   Args,
   Host,

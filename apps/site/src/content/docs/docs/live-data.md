@@ -45,7 +45,7 @@ const watch: Host['watch'] = (source, onUpdate) => {
 }
 ```
 
-A view follows its sources only while it's on screen. Only read with tools your app would let the model call without asking.
+A view follows its sources while it's mounted and the page is visible, and `View` only while it's on screen. Only read with tools your app would let the model call without asking: `prepareSpec`'s [`canRead`](/gencn/docs/catalog/#preparespeccatalog-input-options) is where you say which.
 
 ## When a source can't be reached
 
@@ -98,14 +98,11 @@ A control shows what was asked for at once, and only that control waits. Asked a
 
 ## Check against real values
 
-When the model makes a view, read each source once and check the spec against what came back:
+Give [`prepareSpec`](/gencn/docs/catalog/#preparespeccatalog-input-options) a `read`, and it reads each source once and checks the view against what came back:
 
-```ts
-const { wrong, missing } = checkData(catalog, spec, { printer, shopping })
-```
-
-- `wrong`: values a block can't show, or a `repeat` over something that isn't a list. Return it to the model as an error.
-- `missing`: fields that aren't there, with the ones that are. It may be a mistake, or a field that comes and goes, so show the view and tell the model.
+- A value a block can't show, or a `repeat` over something that isn't a list, is a `problem` for the model to fix.
+- A field that isn't there is a `note`, with the fields that are. It may be a mistake, or a field that comes and goes, so the view is still shown.
+- A source that can't be read now is a `note` too.
 
 ## API reference
 
@@ -124,4 +121,4 @@ From `gencn`. Calls `read` now, `everyMs` after each read, and on `refresh()`. A
 
 ### `checkData(catalog, spec, values)`
 
-From `gencn`. Checks a spec that passed `checkSpec` against its sources' values, by name. Returns `{ wrong?, missing? }`, each text for the model.
+From `gencn`. Checks a spec that passed `checkSpec` against its sources' values, by name. Leave out a source you couldn't read. Returns `{ wrong?, missing? }`, each text for the model. `prepareSpec` does this for you.

@@ -79,7 +79,11 @@ Add `Rating` to the catalog and `ratingBlock` to the blocks, like any other.
 
 `toolPrompt(catalog, { sources })` writes what the model needs: the spec's shape, live data, expressions, `callTool`, and one line for each block. Put your own framing around it, such as what views are for and when to show one.
 
-## What `checkSpec` checks
+## Checking what the model sends
+
+`prepareSpec` does it all, in one call: it mends what it safely can, checks the spec, asks your app about each source and tool, and checks the view against its sources' real values. See [`prepareSpec`](#preparespeccatalog-input-options).
+
+The spec itself must pass `checkSpec`:
 
 - The tree, block names and props: strict, so the model can't use props a block doesn't have.
 - Events, and the actions they're bound to.
@@ -88,7 +92,7 @@ Add `Rating` to the catalog and `ratingBlock` to the blocks, like any other.
 - Every source a view reads is in its `data`, and nothing in the view writes to `/data`.
 - A control calls a tool, or is a form field a `Button` sends: never both, and never neither.
 
-It returns text written for the model, or `undefined` when the spec passes. Hosts should also check each `callTool` against their real tools and the arguments those tools take, with [`toolCalls`](#toolcallsspec).
+It returns text written for the model, or `undefined` when the spec passes. To check the arguments of each `callTool` too, use [`toolCalls`](#toolcallsspec).
 
 ## API reference
 
@@ -155,13 +159,24 @@ From `gencn/react`. For a control that does something, such as a button. Returns
 
 From `gencn`. Returns the text that teaches the model to write a spec from the catalog's blocks. `options.sources` is a sentence saying how to write a source, such as `A source is { "tool": "<a read-only tool>", "args"?: {...} }.` Without it, the model isn't told about live data.
 
-### `autoFix(spec)`
+### `prepareSpec(catalog, input, options)`
 
-From `gencn`. Returns `spec` with json-render's safe fixes applied, such as props written in the wrong place. It never drops anything. Run it before `checkSpec`.
+From `gencn`. Turns what a model sent into a view ready to show. Resolves to one of:
+
+- `{ spec, note? }`: show `spec`. Give `note` to the model with its result.
+- `{ problem }`: give this to the model, to try again.
+
+| Option            | Description                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `canRead(source)` | Whether a view may follow this source. It's read with nobody asked, so allow only what's safe to read.                     |
+| `canCall(tool)`   | Whether a view's controls may call this tool. Your `run` can still ask first.                                              |
+| `read(source)?`   | Reads a source once, to check the view against [real values](/gencn/docs/live-data/#check-against-real-values). May throw. |
+
+Each may return a promise. A spec reaches the browser, which can ask your server for anything, so check again there when a source is read or a tool is run.
 
 ### `checkSpec(catalog, spec)`
 
-From `gencn`. Returns text for the model describing every problem, or `undefined` when the spec passes. `useGencnView` runs it too, and returns that text as its `problem`. It doesn't know the sources' values: [`checkData`](/gencn/docs/live-data/#check-against-real-values) does.
+From `gencn`. Returns text for the model describing every problem, or `undefined` when the spec passes. `useGencnView` runs it too, and returns that text as its `problem`. It doesn't know your sources or tools: `prepareSpec` does.
 
 ### `toolCalls(spec)`
 
@@ -173,8 +188,6 @@ From `gencn`. Lists every `callTool` binding in a spec, as `ToolCall`s:
 | `event`   | The event it's bound to.                                             |
 | `tools`   | Every tool it can call. Undefined when the tool name isn't readable. |
 | `args`    | The arguments, as written, expressions included.                     |
-
-`viewTools(spec)` lists every tool a view's controls can call, once each. Its sources are in `spec.data`. Use it to check that they all exist before you show the view.
 
 ### Types and constants
 

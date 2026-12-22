@@ -34,7 +34,7 @@ function fieldsNear(root: unknown, path: string) {
 
 /**
  * Checks a spec that passed `checkSpec` against its sources' values, by
- * name, as read when it's generated. `wrong` is what can't be shown, for the
+ * name, as read when it's generated. Leave out a source that can't be read. `wrong` is what can't be shown, for the
  * model to fix. `missing` is fields that aren't there now: a mistake, or
  * something that comes and goes, such as an offline printer's temperature,
  * which only the model can tell. Both are text for it, or nothing.
@@ -63,6 +63,8 @@ export function checkData(
     for (const object of objectsIn(value)) {
       for (const path of pathsOf(object)) {
         if (!isDataPath(path)) continue
+        // One left out couldn't be read, so nothing is known of its fields.
+        if (!Object.hasOwn(values, path.split('/')[2] ?? '')) continue
         note(`"${key}" reads "${path}", which`, getByPath(state, path), () =>
           fieldsNear(state, path),
         )

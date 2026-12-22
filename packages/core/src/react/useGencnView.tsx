@@ -1,5 +1,7 @@
 import {
+  useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -16,7 +18,10 @@ import type { ViewBlocks } from './blocks.js'
 export type GencnViewOptions = { blocks: ViewBlocks; host: Host }
 
 export type GencnView = {
-  /** Put on the element that holds the view: it follows its sources only while that's on screen. */
+  /**
+   * Optional. Put it on an element, and the view follows its sources only
+   * while that's on screen. Without it, it follows them while it's mounted.
+   */
   ref: (element: Element | null) => void
   /** The view, or null when there's a `problem`. */
   view: ReactNode
@@ -26,9 +31,40 @@ export type GencnView = {
   problem?: string
 }
 
+let opened = 0
+
+/** Everything that lasts as long as one spec, drawn afresh for the next. */
+function open(
+  content: string,
+  spec: Spec,
+  { catalog, registry }: ViewBlocks,
+  host: Host,
+) {
+  const problem = checkSpec(catalog, spec)
+  const live = createView(
+    problem === undefined ? spec : { root: '', elements: {} },
+    host,
+  )
+  const view: ReactNode =
+    problem === undefined ? (
+      <JSONUIProvider
+        // Its own, so nothing typed or asked for in the last one carries over.
+        key={++opened}
+        registry={registry}
+        store={live.store}
+        handlers={live.handlers}
+        directives={directives}
+      >
+        <Renderer spec={spec} registry={registry} />
+      </JSONUIProvider>
+    ) : null
+  return { content, problem, live, view }
+}
+
 /**
- * Draws a view and keeps it live. The spec is fixed when the view is
- * created; a new spec needs a new `key`.
+ * Draws a view and keeps it live, while it's mounted and the page is
+ * visible. A spec that says something else is a new view, which starts
+ * again; an equal one changes nothing. `blocks` is read when a view starts.
  */
 export function useGencnView(
   spec: Spec,
@@ -38,28 +74,38 @@ export function useGencnView(
   useEffect(() => {
     latest.current = host
   }, [host])
-  const [live] = useState(() => {
-    const problem = checkSpec(blocks.catalog, spec)
-    return {
-      problem,
-      spec,
-      ...createView(problem === undefined ? spec : { root: '', elements: {} }, {
-        watch: (source, onUpdate) => latest.current.watch(source, onUpdate),
-        run: (tool, args) => latest.current.run(tool, args),
-      }),
-    }
-  })
+  const [through] = useState<Host>(() => ({
+    watch: (source, onUpdate) => latest.current.watch(source, onUpdate),
+    run: (tool, args) => latest.current.run(tool, args),
+  }))
+
+  const content = useMemo(() => JSON.stringify(spec), [spec])
+  const [current, setCurrent] = useState(() =>
+    open(content, spec, blocks, through),
+  )
+  if (current.content !== content) {
+    setCurrent(open(content, spec, blocks, through))
+  }
+  const { live, view, problem } = current
   const sources = useSyncExternalStore(
     live.subscribe,
     live.statuses,
     live.statuses,
   )
-  const [element, ref] = useState<Element | null>(null)
+
+  // Undefined until the app uses `ref`; null while its element is gone.
+  const held = useRef<Element | null | undefined>(undefined)
+  const [element, setElement] = useState(held.current)
+  const ref = useCallback((next: Element | null) => {
+    held.current = next
+    setElement(next)
+  }, [])
 
   useEffect(() => {
-    if (!element) return
+    // Gone, or just attached: this runs again once that's rendered.
+    if (element === null || element !== held.current) return
     let stop: (() => void) | undefined
-    let onScreen = false
+    let onScreen = element === undefined
     const update = () => {
       if (onScreen && !document.hidden) {
         stop ??= live.start()
@@ -68,37 +114,21 @@ export function useGencnView(
         stop = undefined
       }
     }
-    const observer = new IntersectionObserver((entries) => {
-      onScreen = !!entries.at(-1)?.isIntersecting
-      update()
-    })
-    observer.observe(element)
+    const observer =
+      element &&
+      new IntersectionObserver((entries) => {
+        onScreen = !!entries.at(-1)?.isIntersecting
+        update()
+      })
+    if (element) observer?.observe(element)
     document.addEventListener('visibilitychange', update)
+    update()
     return () => {
-      observer.disconnect()
+      observer?.disconnect()
       document.removeEventListener('visibilitychange', update)
       stop?.()
     }
   }, [element, live])
 
-  const { registry } = blocks
-  const [view] = useState<ReactNode>(() =>
-    live.problem === undefined ? (
-      <JSONUIProvider
-        registry={registry}
-        store={live.store}
-        handlers={live.handlers}
-        directives={directives}
-      >
-        <Renderer spec={live.spec} registry={registry} />
-      </JSONUIProvider>
-    ) : null,
-  )
-
-  return {
-    ref,
-    view,
-    sources,
-    ...(live.problem !== undefined && { problem: live.problem }),
-  }
+  return { ref, view, sources, ...(problem !== undefined && { problem }) }
 }

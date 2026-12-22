@@ -6,11 +6,11 @@ block's look comes from a shadcn registry item installed into your app, and
 gencn keeps the view's data live and runs your tools from its controls.
 
 - `packages/core`: the `gencn` package. Its root entry is React-free:
-  block definitions, `createCatalog`, `toolPrompt`, `checkSpec`,
-  `checkData` and `poll`. `gencn/react` draws views: `defineBlock`,
+  block definitions, `createCatalog`, `toolPrompt`,
+  `prepareSpec` and `poll`. `gencn/react` draws views: `defineBlock`,
   `createBlocks`, `useGencnView`, `useControl` and `useAction`.
-- `registry`: one shadcn registry item per block (`registry.json`,
-  `blocks/*.tsx`). Its build writes to `apps/site/public/r/`, flat and
+- `registry`: one shadcn registry item per block, and `view`, the
+  ready-made container (`registry.json`, `blocks/*.tsx`). Its build writes to `apps/site/public/r/`, flat and
   under every shadcn style folder.
 - `apps/playground`: Vite app that renders hand-written specs against a
   pretend printer, shopping list and home, with a panel that makes things
@@ -35,7 +35,8 @@ pnpm test
 1. Install the package: `pnpm add gencn`.
 2. Map the registry in `components.json`:
    `"registries": { "@gencn": "https://aidanzealley.github.io/gencn/r/{style}/{name}.json" }`,
-   then add blocks, dry run first: `npx shadcn add @gencn/switch-block --dry-run`.
+   then add the view and blocks, dry run first:
+   `npx shadcn add @gencn/view @gencn/switch-block --dry-run`.
 3. Keep two lists, as `apps/playground/src/views` does: `catalog.ts`
    (`createCatalog([...])`, React-free, where views are generated) and
    `blocks.ts` (`createBlocks(catalog, [...])`, where they're drawn).

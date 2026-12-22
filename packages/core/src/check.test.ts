@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { z } from 'zod'
 import {
   Badge,
@@ -16,9 +16,11 @@ import {
   createCatalog,
   defineBlockDef,
   toolPrompt,
-  viewTools,
+  prepareSpec,
+  type Source,
   type Spec,
 } from './index.js'
+import { viewTools } from './calls.js'
 
 const catalog = createCatalog([
   Badge,
@@ -109,6 +111,10 @@ const after = (change: (spec: Spec) => void) => {
 test('a live view passes, and lists the tools it calls', () => {
   expect(checkSpec(catalog, view())).toBeUndefined()
   expect(viewTools(view())).toEqual(['set_temperature', 'set_bought'])
+})
+
+test('a live list and a form can share a view', () => {
+  expect(after((spec) => (spec.state = { form: { name: '' } }))).toBeUndefined()
 })
 
 test('a form passes: bound fields and a button that reads them', () => {
@@ -319,4 +325,68 @@ test('toolPrompt marks a prop with a default as optional', () => {
   expect(toolPrompt(createCatalog([Tag]))).toContain(
     '- Tag: { text: string, tone?: "muted" | "loud", size?: number } -',
   )
+})
+
+const allowed = { canRead: () => true, canCall: () => true }
+
+test('prepareSpec mends a view, and refuses what is not one or is not allowed', async () => {
+  const { visible, ...props } = { visible: true, label: 'Nozzle', value: '1' }
+  const misplaced = view()
+  misplaced.elements.nozzle!.props = { ...props, visible }
+  const mended = await prepareSpec(catalog, misplaced, allowed)
+  expect('spec' in mended && mended.spec.elements.nozzle).toMatchObject({
+    visible: true,
+    props,
+  })
+
+  for (const input of [
+    undefined,
+    'a view',
+    {},
+    { root: 'a', elements: null },
+  ]) {
+    expect(await prepareSpec(catalog, input, allowed)).toEqual({
+      problem: expect.any(String),
+    })
+  }
+
+  const read = vi.fn()
+  const refused = await prepareSpec(catalog, view(), {
+    canRead: async (source) => source.tool !== 'list_shopping',
+    canCall: (name) => name !== 'set_temperature',
+    read,
+  })
+  const { problem } = refused as { problem: string }
+  expect(problem).toContain('"shopping" in data: {"tool":"list_shopping"}')
+  expect(problem).toContain('no tool "set_temperature"')
+  expect(problem).not.toContain('printer')
+  // Nothing is read for a view that won't be shown.
+  expect(read).not.toHaveBeenCalled()
+})
+
+test('prepareSpec checks real values, and only notes what cannot be read now', async () => {
+  const read = (source: Source) =>
+    source.tool ? values().shopping : values().printer
+  expect(await prepareSpec(catalog, view(), { ...allowed, read })).toEqual({
+    spec: view(),
+  })
+
+  const wrong = view()
+  wrong.elements.list!.repeat!.statePath = '/data/printer'
+  expect(await prepareSpec(catalog, wrong, { ...allowed, read })).toMatchObject(
+    { problem: expect.stringContaining('"list" repeats over') },
+  )
+
+  const offline = await prepareSpec(catalog, view(), {
+    ...allowed,
+    read: async (source) => {
+      if (source.resource) throw new Error('The printer is off.')
+      return [{ id: 1 }]
+    },
+  })
+  const { note } = offline as { note: string }
+  expect(note).toContain('"printer": The printer is off.')
+  // Its fields are unknown, not missing; the list's really are.
+  expect(note).not.toContain('/data/printer')
+  expect(note).toContain('item field "name"')
 })

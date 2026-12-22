@@ -254,3 +254,77 @@ test('a view that goes away stops following its sources', async () => {
   await act(() => root.render(null))
   expect(stop).toHaveBeenCalledOnce()
 })
+
+/** A host that counts what's followed; the first source's updates go to `send`. */
+function counting() {
+  let following = 0
+  let send: (update: Update) => void = () => {}
+  const host: Host = {
+    watch: (_source, onUpdate) => {
+      following += 1
+      send = onUpdate
+      return { stop: () => void (following -= 1) }
+    },
+    run: async () => ({ outcome: 'done' }),
+  }
+  return {
+    host,
+    following: () => following,
+    send: (value: unknown) => act(() => send({ value })),
+  }
+}
+
+test('without a ref a view is live while mounted; with one, while its element is there', async () => {
+  const { host, following } = counting()
+  const watch = vi.spyOn(host, 'watch')
+  function View({ held, open }: { held: boolean; open: boolean }) {
+    const { ref, view } = useGencnView(list, { blocks, host })
+    if (!held) return view
+    return <section>{open && <div ref={ref}>{view}</div>}</section>
+  }
+  await act(() => root.render(<View key="plain" held={false} open />))
+  expect(following()).toBe(1)
+
+  watch.mockClear()
+  await act(() => root.render(<View key="held" held open />))
+  expect(following()).toBe(1)
+  // Not once before the ref was seen, and again after.
+  expect(watch).toHaveBeenCalledOnce()
+  await act(() => root.render(<View key="held" held open={false} />))
+  expect(following()).toBe(0)
+  await act(() => root.render(<View key="held" held open />))
+  expect(following()).toBe(1)
+})
+
+test('a spec that says something else starts a new view; an equal one changes nothing', async () => {
+  const { host, following, send } = counting()
+  const watch = vi.spyOn(host, 'watch')
+  function View({ spec }: { spec: Spec }) {
+    const { view, sources, problem } = useGencnView(spec, { blocks, host })
+    return (
+      <section data-status={sources.items?.kind}>{problem ?? view}</section>
+    )
+  }
+  const status = () => all('section')[0]!.dataset.status
+  await act(() => root.render(<View spec={list} />))
+  await send([{ id: 'a', name: 'A', done: false }])
+  await act(() => root.render(<View spec={structuredClone(list)} />))
+  expect(watch).toHaveBeenCalledOnce()
+  expect(texts('label')).toEqual(['A'])
+  expect(status()).toBe('live')
+
+  const other = structuredClone(list)
+  other.data = { items: { tool: 'other' } }
+  await act(() => root.render(<View spec={other} />))
+  expect(watch).toHaveBeenLastCalledWith({ tool: 'other' }, expect.anything())
+  expect(following()).toBe(1)
+  expect(texts('label')).toEqual([])
+  expect(status()).toBe('loading')
+
+  await act(() => root.render(<View spec={{ ...list, data: {} }} />))
+  expect(texts('section')[0]).toContain('no source named "items"')
+  expect(following()).toBe(0)
+  await act(() => root.render(<View spec={list} />))
+  await send([{ id: 'b', name: 'B', done: false }])
+  expect(texts('label')).toEqual(['B'])
+})

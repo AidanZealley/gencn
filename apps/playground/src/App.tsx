@@ -3,6 +3,7 @@ import { checkData, checkSpec, type Spec } from 'gencn'
 import { BookOpen } from 'lucide-react'
 import { GencnLogo } from '@/components/gencn-logo'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { View } from '@/components/generative/view'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,11 +16,11 @@ import {
 } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { blocks } from './views/blocks'
 import { catalog } from './views/catalog'
 import { Controls } from './views/controls'
-import { pretend, valueOf, type Approval } from './views/pretend-world'
+import { host, pretend, valueOf, type Approval } from './views/pretend-world'
 import { specs } from './views/specs'
-import { ViewCard } from './views/view-card'
 
 const pretty = (spec: Spec) => JSON.stringify(spec, null, 2)
 
@@ -53,12 +54,6 @@ const examples = Object.keys(specs) as Example[]
 export function App() {
   const [text, setText] = useState(pretty(specs.Printer))
   const result = useMemo(() => read(text), [text])
-  // Each new spec is a new view. getRandomValues, unlike randomUUID, works
-  // over plain HTTP, as on a LAN address.
-  const key = useMemo(
-    () => crypto.getRandomValues(new Uint32Array(1))[0],
-    [result],
-  )
   const { approval } = useSyncExternalStore(pretend.subscribe, pretend.get)
   // The example showing, if the spec is still one, unedited.
   const example = examples.find((name) => pretty(specs[name]) === text)
@@ -134,7 +129,7 @@ export function App() {
           <div className="min-h-0 flex-1 overflow-auto bg-[radial-gradient(var(--border)_1px,transparent_1px)] [background-size:16px_16px] p-4 md:p-6">
             {'spec' in result ? (
               <div className="mx-auto flex max-w-md flex-col gap-4">
-                <ViewCard key={key} spec={result.spec} />
+                <View spec={result.spec} blocks={blocks} host={host} />
                 {approval && <ApprovalCard approval={approval} />}
               </div>
             ) : (
