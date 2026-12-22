@@ -12,6 +12,8 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         demo: resolve(import.meta.dirname, 'demo.html'),
+        // A prototype of live views; not linked from the site.
+        live: resolve(import.meta.dirname, 'live.html'),
       },
     },
   },

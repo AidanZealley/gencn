@@ -1,0 +1,11 @@
+@import '../index.css';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/figtree';
+@import '@fontsource-variable/geist-mono';
+@import '../demo/themes.css';
+
+/* Each theme sets --app-font; headings follow it like the body. */
+@theme inline {
+  --font-sans: var(--app-font);
+  --font-heading: var(--app-font);
+}
