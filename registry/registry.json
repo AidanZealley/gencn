@@ -7,9 +7,9 @@
       "name": "view",
       "type": "registry:component",
       "title": "View",
-      "description": "Shows a generated view and how current it is, with gencn's useGencnView.",
-      "dependencies": ["gencn"],
-      "registryDependencies": ["utils"],
+      "description": "Shows a generated view, how current it is and what went wrong, with gencn's useGencnView.",
+      "dependencies": ["gencn@^0.1.1"],
+      "registryDependencies": ["popover", "utils"],
       "files": [
         {
           "path": "blocks/view.tsx",
@@ -257,7 +257,7 @@
       "title": "Button block",
       "description": "Renders the Button block from gencn with your own shadcn components.",
       "dependencies": ["gencn"],
-      "registryDependencies": ["button", "field"],
+      "registryDependencies": ["button"],
       "files": [
         {
           "path": "blocks/button-block.tsx",
@@ -349,7 +349,7 @@
       "title": "Checkbox block",
       "description": "Renders the Checkbox block from gencn with your own shadcn components.",
       "dependencies": ["gencn"],
-      "registryDependencies": ["checkbox", "field", "utils"],
+      "registryDependencies": ["checkbox", "utils"],
       "files": [
         {
           "path": "blocks/checkbox-block.tsx",

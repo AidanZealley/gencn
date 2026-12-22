@@ -4,7 +4,7 @@ import { useId, useState } from 'react'
 import { TextInput } from 'gencn'
 import { defineBlock, useAction, useControl } from 'gencn/react'
 import { Button } from '@/components/ui/button'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 
 export const textInputBlock = defineBlock(
@@ -43,25 +43,23 @@ export const textInputBlock = defineBlock(
 
     return (
       <form
-        className="flex flex-col gap-1"
+        className="flex items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault()
           void submit()
         }}
       >
-        <div className="flex items-center gap-2">
-          <Input
-            aria-label={props.label}
-            value={typed}
-            placeholder={props.placeholder ?? props.label}
-            disabled={props.disabled}
-            onChange={(event) => setTyped(event.currentTarget.value)}
-          />
-          <Button type="submit" variant="secondary" disabled={props.disabled}>
-            {props.submitLabel ?? 'Add'}
-          </Button>
-        </div>
-        <FieldError>{problem}</FieldError>
+        <Input
+          aria-label={props.label}
+          aria-invalid={problem !== undefined}
+          value={typed}
+          placeholder={props.placeholder ?? props.label}
+          disabled={props.disabled}
+          onChange={(event) => setTyped(event.currentTarget.value)}
+        />
+        <Button type="submit" variant="secondary" disabled={props.disabled}>
+          {props.submitLabel ?? 'Add'}
+        </Button>
       </form>
     )
   },

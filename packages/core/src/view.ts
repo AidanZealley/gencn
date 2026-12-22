@@ -41,6 +41,8 @@ export function createView(spec: Spec, host: Host) {
   )
   const listeners = new Set<() => void>()
   let watches: Watch[] = []
+  let actionProblem: string | undefined
+  const changed = () => listeners.forEach((listener) => listener())
 
   const receive = (name: string, update: Update) => {
     const before = statuses[name]!
@@ -55,7 +57,22 @@ export function createView(spec: Spec, host: Host) {
           : { kind: 'failed', problem: update.problem }
     }
     statuses = { ...statuses, [name]: status }
-    listeners.forEach((listener) => listener())
+    changed()
+  }
+
+  const call = async (params: Record<string, unknown>) => {
+    let outcome: Outcome
+    try {
+      outcome = await host.run(String(params.tool), (params.args ?? {}) as Args)
+    } catch (error) {
+      throw new ActionError('failed', messageOf(error))
+    }
+    if (outcome.outcome === 'declined') throw new ActionError('declined')
+    if (outcome.outcome === 'failed') {
+      throw new ActionError('failed', outcome.message ?? "That didn't work.")
+    }
+    // It may have changed anything the view shows.
+    watches.forEach((watch) => watch.refresh?.())
   }
 
   return {
@@ -63,26 +80,21 @@ export function createView(spec: Spec, host: Host) {
     handlers: {
       /** Resolves once the tool has worked, else rejects. */
       [CALL_TOOL]: async (params: Record<string, unknown>) => {
-        let outcome: Outcome
+        actionProblem = undefined
+        changed()
         try {
-          outcome = await host.run(
-            String(params.tool),
-            (params.args ?? {}) as Args,
-          )
+          await call(params)
         } catch (error) {
-          throw new ActionError('failed', messageOf(error))
+          // One the person declined isn't a problem, nor hides another's.
+          actionProblem = problemOf(error) ?? actionProblem
+          changed()
+          throw error
         }
-        if (outcome.outcome !== 'done') {
-          throw new ActionError(
-            outcome.outcome,
-            'message' in outcome ? outcome.message : undefined,
-          )
-        }
-        // It may have changed anything the view shows.
-        watches.forEach((watch) => watch.refresh?.())
       },
     },
     statuses: () => statuses,
+    /** Why the last action that failed did, until the next one starts. */
+    actionProblem: () => actionProblem,
     subscribe: (listener: () => void) => {
       listeners.add(listener)
       return () => void listeners.delete(listener)

@@ -31,7 +31,7 @@ const host: Host = {
 }
 
 // The registry's ready-made container. For your own, `useGencnView` gives
-// you its parts: { ref, view, sources, problem }.
+// you its parts: { ref, view, sources, actionProblem, problem }.
 <View spec={spec} blocks={blocks} host={host} />
 ```
 
@@ -40,7 +40,7 @@ sent, and gives back a spec to show or a problem for it to fix.
 
 A spec's `data` names its sources, in your app's own terms. Each one's whole
 JSON value is at `/data/<name>` in the view's state. A control shows a change
-at once, and goes back with the reason if the tool fails.
+at once, and goes back if the tool fails: `actionProblem` says why.
 
 - `gencn` (React-free): block definitions, `createCatalog`, `toolPrompt`,
   `prepareSpec` and `poll`.

@@ -54,7 +54,7 @@ import { Rating } from '@/rating'
 export const ratingBlock = defineBlock(Rating, function RatingBlock(block) {
   const { value, set, problem } = useControl(block, 'value')
   return (
-    <fieldset>
+    <fieldset aria-invalid={problem !== undefined}>
       <legend>{block.props.label}</legend>
       {[1, 2, 3, 4, 5].map((score) => (
         <button
@@ -65,11 +65,12 @@ export const ratingBlock = defineBlock(Rating, function RatingBlock(block) {
           {score}
         </button>
       ))}
-      {problem && <p role="alert">{problem}</p>}
     </fieldset>
   )
 })
 ```
+
+`problem` is why the last change failed. Mark the control with it, but leave the words to the view, which has a place for them that moves nothing (see [Rendering](/gencn/docs/rendering/)).
 
 Any prop can be missing, whatever its schema says, because live values come and go. A value that doesn't fit the schema counts as missing. The types make you handle it.
 
@@ -144,12 +145,12 @@ Change things with `useControl` or `useAction` rather than calling `emit` yourse
 
 From `gencn/react`. For a control that changes a value. Pass everything the component was given, and the prop's name. It fires `change`, or the events `eventsFor(value)` returns, such as `turnOn`. In a form it writes the form's state instead.
 
-| Returns   | Description                                          |
-| --------- | ---------------------------------------------------- |
-| `value`   | What to show. Null or undefined when it isn't known. |
-| `set`     | Changes it.                                          |
-| `running` | Whether a call is running.                           |
-| `problem` | Why the last change didn't work.                     |
+| Returns   | Description                                                           |
+| --------- | --------------------------------------------------------------------- |
+| `value`   | What to show. Null or undefined when it isn't known.                  |
+| `set`     | Changes it.                                                           |
+| `running` | Whether a call is running.                                            |
+| `problem` | Why the last change didn't work, until the source says something new. |
 
 ### `useAction(block, event)`
 

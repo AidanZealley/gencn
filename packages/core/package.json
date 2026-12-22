@@ -1,6 +1,6 @@
 {
   "name": "gencn",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Live, generated views made from your own shadcn components, on json-render.",
   "keywords": [
     "generative-ui",

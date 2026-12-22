@@ -3,7 +3,7 @@
 import { useId } from 'react'
 import { Select } from 'gencn'
 import { defineBlock, useControl } from 'gencn/react'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import {
   Select as Picker,
   SelectContent,
@@ -18,7 +18,7 @@ export const selectBlock = defineBlock(Select, function SelectBlock(block) {
   const { value, set, problem } = useControl(block, 'value')
 
   return (
-    <Field data-disabled={disabled}>
+    <Field data-disabled={disabled} data-invalid={problem !== undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       {/* `items` lets the trigger show the chosen option's label. */}
       <Picker
@@ -29,7 +29,11 @@ export const selectBlock = defineBlock(Select, function SelectBlock(block) {
           if (next !== null) set(next)
         }}
       >
-        <SelectTrigger id={id} className="w-full">
+        <SelectTrigger
+          id={id}
+          aria-invalid={problem !== undefined}
+          className="w-full"
+        >
           <SelectValue placeholder={placeholder ?? 'Choose…'} />
         </SelectTrigger>
         <SelectContent>
@@ -40,7 +44,6 @@ export const selectBlock = defineBlock(Select, function SelectBlock(block) {
           ))}
         </SelectContent>
       </Picker>
-      <FieldError>{problem}</FieldError>
     </Field>
   )
 })

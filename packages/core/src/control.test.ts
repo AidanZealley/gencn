@@ -83,3 +83,15 @@ test('ignores the source while a call runs, then believes it', async () => {
   await flush()
   expect(control.state()).toEqual({ running: false })
 })
+
+test('a problem lasts until the source says something new', async () => {
+  const { calls, send } = manual<number>()
+  const control = createControl<number>(1, send)
+  control.ask(2)
+  calls[0]!.fail(new ActionError('failed', 'Too hot.'))
+  await flush()
+  control.show(1)
+  expect(control.state().problem).toBe('Too hot.')
+  control.show(3)
+  expect(control.state()).toEqual({ running: false })
+})

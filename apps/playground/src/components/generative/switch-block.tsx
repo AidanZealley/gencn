@@ -7,7 +7,6 @@ import {
   Field,
   FieldContent,
   FieldDescription,
-  FieldError,
   FieldLabel,
 } from '@/components/ui/field'
 import { Switch as Toggle } from '@/components/ui/switch'
@@ -24,13 +23,16 @@ export const switchBlock = defineBlock(Switch, function SwitchBlock(block) {
   const disabled = unknown || props.disabled
 
   return (
-    <Field orientation="horizontal" data-disabled={disabled}>
+    <Field
+      orientation="horizontal"
+      data-disabled={disabled}
+      data-invalid={problem !== undefined}
+    >
       <FieldContent>
         <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
         {props.description && (
           <FieldDescription>{props.description}</FieldDescription>
         )}
-        <FieldError>{problem}</FieldError>
       </FieldContent>
       {unknown ? (
         <span aria-label="Unavailable">—</span>
@@ -38,6 +40,7 @@ export const switchBlock = defineBlock(Switch, function SwitchBlock(block) {
         <Toggle
           id={id}
           checked={value}
+          aria-invalid={problem !== undefined}
           disabled={disabled}
           onCheckedChange={set}
         />

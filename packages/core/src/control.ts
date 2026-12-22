@@ -4,7 +4,7 @@ export type ControlState<T> = {
   /** What was asked for, while the source hasn't caught up. */
   asked?: { value: T }
   running: boolean
-  /** Why the last change didn't work. */
+  /** Why the last change didn't work, until the source says something new. */
   problem?: string
 }
 
@@ -77,7 +77,7 @@ export function createControl<T>(
     show: (value: T) => {
       if (value === shown) return
       shown = value
-      if (state.asked && !state.running) {
+      if ((state.asked || state.problem) && !state.running) {
         clearTimeout(timer)
         become({ running: false })
       }
