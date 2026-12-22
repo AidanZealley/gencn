@@ -1,24 +1,25 @@
 ---
 title: How the layers fit together
-description: How gencn, json-render, and your app work together to render and refresh a view.
+description: What json-render, gencn, the registry and your app each do.
 ---
 
-gencn builds on [json-render](https://json-render.dev/). A gencn view is a json-render spec with an optional [refresh recipe](/gencn/docs/refresh/).
+gencn builds on [json-render](https://json-render.dev/), by Vercel. A gencn view is a json-render spec, plus the [sources](/gencn/docs/live-data/) it shows.
 
-## Your app supplies the components and tools
+| Layer            | What it does                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| **json-render**  | The spec format, its expressions and lists, the state store, and drawing elements.              |
+| **gencn**        | Keeps source values live, runs tools from controls, and checks specs before they're drawn.      |
+| **The registry** | Thin blocks, installed as source, that draw each element with your app's own shadcn components. |
+| **Your app**     | Follows sources, runs tools, asks for approval, and words what it shows.                        |
 
-The shadcn registry installs React blocks into your project. A switch block imports your app's own `Switch`, so it picks up your theme and any changes you've made to the component. The [catalog](/gencn/docs/catalog/) describes which blocks the agent can use. The React registry tells json-render how to render them.
+## Your own components
 
-A generated control dispatches `callTool` with a tool name and arguments. Your app supplies one `onAction` handler, which can route these requests through its existing MCP client and approval flow. gencn specs leave out json-render's `confirm` so your app can apply its current approval settings.
+A switch block imports your app's own `Switch`. It picks up your theme, your shadcn style, and any changes you've made to the component. The block file is yours to edit too.
 
-## gencn saves how to read state
+json-render has a shadcn package of its own, which brings its own components and picks up your theme's colours.
 
-When the agent creates a light switch, it can find a read tool such as Home Assistant's `GetLiveContext`, inspect its response, and save a recipe for extracting that light's state. Your app can check the recipe against the response before accepting the view.
+## Who owns what a control shows
 
-Later, a refresh asks your app's `onRead` handler to run the saved call. One response can fill several state paths, such as the on/off values for every switch in a card. The same recipe runs each time, without another model turn. A view needs a suitable read tool to offer refresh.
+A source's value has one writer: your app. A control never writes it. It shows what the person asked for over it, until the source catches up or the tool fails.
 
-## json-render holds the values
-
-json-render owns the store, resolves bindings, renders the blocks, and dispatches events. When someone flips a two-way-bound switch, the store updates immediately. gencn keeps the controls inert while your app handles the request, including any approval prompt. If the request fails or is declined, gencn restores values from its last confirmed store snapshot. For a switch to snap back, bind its value to the store and provide an initial value at that path.
-
-[`useGencnView`](/gencn/docs/rendering/) wires these pieces together. Render its `view` to get the controls and action behavior. Use `ref` or `refresh()` to read the state again, and use `busy`, `notice`, or `problem` when you want to show your own feedback.
+A form is the other case. Its fields write the view's own state, bound with `$bindState`, and a `Button` sends them. A control is one or the other, never both.

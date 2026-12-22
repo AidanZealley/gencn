@@ -1,76 +1,50 @@
 'use client'
 
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { Slider } from 'gencn'
-import { defineBlock, useDraftBinding, type BlockView } from 'gencn/react'
-import { Field, FieldLabel } from '@/components/ui/field'
+import { defineBlock, useControl } from 'gencn/react'
+import { Field, FieldError, FieldTitle } from '@/components/ui/field'
 import { Slider as Range } from '@/components/ui/slider'
 
 /** Base UI reports one thumb's value as a number or a one-item list. */
 const single = (value: number | readonly number[]) =>
-  Array.isArray(value) ? (value[0] ?? 0) : (value as number)
+  typeof value === 'number' ? value : (value[0] ?? 0)
 
-export const sliderBlock = defineBlock(Slider, (block) =>
-  block.props.value === null ? (
-    <Field data-disabled>
-      <div className="flex items-baseline justify-between gap-2">
-        <span>{block.props.label}</span>
-        <span aria-label="Unavailable">—</span>
-      </div>
-      <div aria-hidden className="h-1 rounded-full bg-muted" />
-    </Field>
-  ) : (
-    <SliderControl {...block} />
-  ),
-)
-
-const SliderControl: BlockView<typeof Slider> = function SliderControl({
-  props,
-  bindings,
-  emit,
-}) {
+export const sliderBlock = defineBlock(Slider, function SliderBlock(block) {
+  const { props } = block
   const id = useId()
+  const { value, set, problem } = useControl(block, 'value')
+  // Where the thumb is while it's held, whatever the source says meanwhile.
+  const [held, setHeld] = useState<number>()
   const min = props.min ?? 0
-  const max = props.max ?? 100
-  const disabled = props.disabled
-  const { value, edit, commit, cancel } = useDraftBinding(
-    props.value ?? min,
-    bindings?.value,
-  )
+  const unknown = value === null || value === undefined
+  const disabled = unknown || props.disabled
+  const position = unknown ? min : (held ?? value)
 
   return (
     <Field data-disabled={disabled}>
       <div className="flex items-baseline justify-between gap-2">
-        <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
-        <output
-          htmlFor={id}
-          className="text-sm text-muted-foreground tabular-nums"
-        >
-          {value}
-          {props.unit}
+        <FieldTitle id={id}>{props.label}</FieldTitle>
+        <output className="text-sm text-muted-foreground tabular-nums">
+          {unknown ? '—' : `${position}${props.unit ?? ''}`}
         </output>
       </div>
       <Range
-        id={id}
+        aria-labelledby={id}
         min={min}
-        max={max}
+        max={props.max ?? 100}
         step={props.step ?? 1}
-        value={[value]}
+        value={[position]}
         disabled={disabled}
-        onValueChange={(next) => edit(single(next))}
+        onValueChange={(next) => setHeld(single(next))}
         onValueCommitted={(next, { event }) => {
-          if (
-            disabled ||
-            event.type === 'pointercancel' ||
-            event.type === 'touchcancel'
-          ) {
-            cancel()
-            return
-          }
-          commit(single(next))
-          emit('change')
+          setHeld(undefined)
+          const cancelled =
+            event.type === 'pointercancel' || event.type === 'touchcancel'
+          if (!cancelled && !disabled) set(single(next))
         }}
       />
+      <FieldError>{problem}</FieldError>
     </Field>
   )
-}
+})

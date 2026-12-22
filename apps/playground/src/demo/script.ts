@@ -61,7 +61,7 @@ export const exchanges: Exchange[] = [
         },
         ceiling: {
           type: 'Switch',
-          props: { label: 'Ceiling', checked: { $bindState: '/ceiling' } },
+          props: { label: 'Ceiling', checked: { $state: '/ceiling' } },
           on: {
             turnOn: call('light.turn_on', { name: 'Ceiling' }),
             turnOff: call('light.turn_off', { name: 'Ceiling' }),
@@ -69,7 +69,7 @@ export const exchanges: Exchange[] = [
         },
         lamp: {
           type: 'Switch',
-          props: { label: 'Floor lamp', checked: { $bindState: '/lamp' } },
+          props: { label: 'Floor lamp', checked: { $state: '/lamp' } },
           on: {
             turnOn: call('light.turn_on', { name: 'Floor lamp' }),
             turnOff: call('light.turn_off', { name: 'Floor lamp' }),
@@ -79,7 +79,7 @@ export const exchanges: Exchange[] = [
           type: 'Slider',
           props: {
             label: 'Lamp brightness',
-            value: { $bindState: '/brightness' },
+            value: { $state: '/brightness' },
             min: 0,
             max: 100,
             step: 5,
@@ -88,7 +88,7 @@ export const exchanges: Exchange[] = [
           on: {
             change: call('light.set', {
               name: 'Floor lamp',
-              brightness: { $state: '/brightness' },
+              brightness: { $value: true },
             }),
           },
         },
@@ -96,7 +96,7 @@ export const exchanges: Exchange[] = [
           type: 'Select',
           props: {
             label: 'Scene',
-            value: { $bindState: '/scene' },
+            value: { $state: '/scene' },
             options: [
               { label: 'Relax', value: 'relax' },
               { label: 'Film', value: 'film' },
@@ -104,7 +104,7 @@ export const exchanges: Exchange[] = [
             ],
           },
           on: {
-            change: call('scene.activate', { scene: { $state: '/scene' } }),
+            change: call('scene.activate', { scene: { $value: true } }),
           },
         },
       },

@@ -1,9 +1,9 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { Select } from 'gencn'
-import { defineBlock, useBoundProp } from 'gencn/react'
-import { Field, FieldLabel } from '@/components/ui/field'
+import { defineBlock, useControl } from 'gencn/react'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import {
   Select as Picker,
   SelectContent,
@@ -12,46 +12,35 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-export const selectBlock = defineBlock(
-  Select,
-  function SelectBlock({ props, bindings, emit }) {
-    const id = useId()
-    // `value` bound with $bindState lives in the view's state; otherwise the
-    // block keeps its own.
-    const path = bindings?.value
-    const [stateValue, writeState] = useBoundProp(props.value, path)
-    const [ownValue, setOwnValue] = useState(props.value ?? null)
-    const value = (path ? stateValue : ownValue) ?? null
+export const selectBlock = defineBlock(Select, function SelectBlock(block) {
+  const { label, options = [], placeholder, disabled } = block.props
+  const id = useId()
+  const { value, set, problem } = useControl(block, 'value')
 
-    const choose = (next: string | null) => {
-      if (next === null) return
-      if (path) writeState(next)
-      else setOwnValue(next)
-      emit('change')
-    }
-
-    return (
-      <Field data-disabled={props.disabled}>
-        <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
-        {/* `items` lets the trigger show the chosen option's label. */}
-        <Picker
-          items={props.options}
-          value={value}
-          disabled={props.disabled}
-          onValueChange={choose}
-        >
-          <SelectTrigger id={id} className="w-full">
-            <SelectValue placeholder={props.placeholder ?? 'Choose…'} />
-          </SelectTrigger>
-          <SelectContent>
-            {props.options.map(({ label, value: option }) => (
-              <SelectItem key={option} value={option}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Picker>
-      </Field>
-    )
-  },
-)
+  return (
+    <Field data-disabled={disabled}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {/* `items` lets the trigger show the chosen option's label. */}
+      <Picker
+        items={options}
+        value={value ?? null}
+        disabled={disabled}
+        onValueChange={(next: string | null) => {
+          if (next !== null) set(next)
+        }}
+      >
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue placeholder={placeholder ?? 'Choose…'} />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map(({ label: name, value: option }) => (
+            <SelectItem key={option} value={option}>
+              {name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Picker>
+      <FieldError>{problem}</FieldError>
+    </Field>
+  )
+})

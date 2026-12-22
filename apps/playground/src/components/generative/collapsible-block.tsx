@@ -1,3 +1,5 @@
+'use client'
+
 import { Collapsible } from 'gencn'
 import { defineBlock } from 'gencn/react'
 import {

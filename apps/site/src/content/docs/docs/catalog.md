@@ -37,53 +37,56 @@ export const Rating = defineBlockDef({
   description: 'Picks a score from 1 to 5, such as for a review.',
   props: z.object({
     label: z.string(),
-    value: z.number().int().min(1).max(5).optional(),
+    value: z.number().int().min(1).max(5).nullable().optional(),
   }),
+  valueProp: 'value',
   events: ['change'],
 })
 ```
 
-Then draw it with `defineBlock`, which types the component's props from the definition:
+Then draw it with `defineBlock`, which types the component's props from the definition. `useControl` gives you the value to show and a `set` to change it:
 
 ```tsx
 // components/generative/rating-block.tsx
-import { defineBlock, useBoundProp } from 'gencn/react'
+import { defineBlock, useControl } from 'gencn/react'
 import { Rating } from '@/rating'
 
-export const ratingBlock = defineBlock(Rating, ({ props, bindings, emit }) => {
-  const [value, setValue] = useBoundProp(props.value, bindings?.value)
+export const ratingBlock = defineBlock(Rating, function RatingBlock(block) {
+  const { value, set, problem } = useControl(block, 'value')
   return (
     <fieldset>
-      <legend>{props.label}</legend>
+      <legend>{block.props.label}</legend>
       {[1, 2, 3, 4, 5].map((score) => (
         <button
           key={score}
           aria-pressed={value === score}
-          onClick={() => {
-            setValue(score)
-            emit('change')
-          }}
+          onClick={() => set(score)}
         >
           {score}
         </button>
       ))}
+      {problem && <p role="alert">{problem}</p>}
     </fieldset>
   )
 })
 ```
 
+Any prop can be missing, whatever its schema says, because live values come and go. A value that doesn't fit the schema counts as missing. The types make you handle it.
+
 Add `Rating` to the catalog and `ratingBlock` to the blocks, like any other.
 
 ## The prompt
 
-`toolPrompt(catalog)` writes what the model needs: the spec's shape, state and bindings, `callTool`, `refresh`, and one line for each block. Put your own framing around it, such as what views are for and when to show one.
+`toolPrompt(catalog, { sources })` writes what the model needs: the spec's shape, live data, expressions, `callTool`, and one line for each block. Put your own framing around it, such as what views are for and when to show one.
 
 ## What `checkSpec` checks
 
 - The tree, block names and props: strict, so the model can't use props a block doesn't have.
 - Events, and the actions they're bound to.
 - `callTool` only runs from something a person does in an element's `on`, never from `watch`.
-- No `confirm`: a view never asks the person. Your app asks inside `onAction` (see [Approval](/gencn/docs/rendering/#approval)).
+- No `confirm` or `onError`: your app asks for approval inside `run` (see [Approval](/gencn/docs/rendering/#approval)), and a control that fails goes back by itself.
+- Every source a view reads is in its `data`, and nothing in the view writes to `/data`.
+- A control calls a tool, or is a form field a `Button` sends: never both, and never neither.
 
 It returns text written for the model, or `undefined` when the spec passes. Hosts should also check each `callTool` against their real tools and the arguments those tools take, with [`toolCalls`](#toolcallsspec).
 
@@ -113,15 +116,12 @@ From `gencn`. Returns `def`, typed as a `BlockDef`.
 | `description` | `string`      | What it's for, written for the model. It goes in `toolPrompt`.        |
 | `props`       | `z.ZodObject` | Its props. Make a prop `.optional()` when the model may leave it out. |
 | `slots`       | `string[]?`   | `['default']` when it takes children.                                 |
+| `valueProp`   | `string?`     | The prop that holds the value a person changes.                       |
 | `events`      | `string[]?`   | What a person can do with it, which a spec binds to actions in `on`.  |
 
-`gap` is the `'sm' | 'md' | 'lg'` enum gencn's layout blocks use for spacing, for blocks of your own to match. `PropsOf<typeof Rating>` is a definition's props after parsing.
+`gap` is the `'sm' | 'md' | 'lg'` enum gencn's layout blocks use for spacing, for blocks of your own to match. `PropsOf<typeof Rating>` is a definition's props as its component gets them.
 
-Use `valueProp: 'value'` to name the prop your control edits. When a view wires that control to a tool, gencn checks that the prop uses `$bindState` and that the path starts with a valid value. The component uses the binding to read and write the value, so gencn can restore it on decline.
-
-Set `formValue: true` for a control that collects a value for later submission, such as `TextInput`. The spec must bind its value to an initialized form path. Refresh recipes cannot write that path or an overlapping parent or child path. A button can read the form value into its tool arguments. The value stays in the field if the submission fails.
-
-For a control that edits a live value over time, use `useDraftBinding` from `gencn/react`. Render its `value`, call `edit(next)` during the gesture, and call `commit(next)` before emitting the action. Call `cancel()` on cancellation. The slider uses this pattern so a refresh can update the underlying state while the person drags.
+`valueProp` names the prop a control changes, such as `'value'`. It's the only prop a form can bind with `$bindState`.
 
 ### `defineBlock(def, component)`
 
@@ -134,13 +134,26 @@ From `gencn/react`. Pairs a definition with its component, and returns a `Block`
 | `emit`     | `emit(event)` fires one of the block's events, running what the spec bound to it. |
 | `bindings` | For each prop written as `{ "$bindState": "/path" }`, its state path.             |
 
-### `useBoundProp(value, path)`
+Change things with `useControl` or `useAction` rather than calling `emit` yourself: they catch a call that fails.
 
-From `gencn/react`. For a prop the spec may bind to state. Pass the prop and its path from `bindings`. Returns `[value, setValue]`, where `setValue` writes to the view's state. A block that also works unbound keeps its own state when there's no path, as `switch-block` does.
+### `useControl(block, prop, eventsFor?)`
 
-### `toolPrompt(catalog)`
+From `gencn/react`. For a control that changes a value. Pass everything the component was given, and the prop's name. It fires `change`, or the events `eventsFor(value)` returns, such as `turnOn`. In a form it writes the form's state instead.
 
-From `gencn`. Returns the text that teaches the model to write a spec from the catalog's blocks.
+| Returns   | Description                                          |
+| --------- | ---------------------------------------------------- |
+| `value`   | What to show. Null or undefined when it isn't known. |
+| `set`     | Changes it.                                          |
+| `running` | Whether a call is running.                           |
+| `problem` | Why the last change didn't work.                     |
+
+### `useAction(block, event)`
+
+From `gencn/react`. For a control that does something, such as a button. Returns `{ run, running, problem }`. `run(value?)` fires the event, with `value` for `$value`, and resolves to whether it worked.
+
+### `toolPrompt(catalog, options?)`
+
+From `gencn`. Returns the text that teaches the model to write a spec from the catalog's blocks. `options.sources` is a sentence saying how to write a source, such as `A source is { "tool": "<a read-only tool>", "args"?: {...} }.` Without it, the model isn't told about live data.
 
 ### `autoFix(spec)`
 
@@ -148,9 +161,7 @@ From `gencn`. Returns `spec` with json-render's safe fixes applied, such as prop
 
 ### `checkSpec(catalog, spec)`
 
-From `gencn`. Returns text for the model describing every problem, or `undefined` when the spec passes. `useGencnView` runs it too, and refuses a spec that fails with `invalid-spec`.
-
-`validateBlocks(catalog, spec)` is the part of `checkSpec` that checks blocks and gencn's own rules. It returns `BlockIssue`s, each with a `code`, an `elementKey` and a `message`, for when you'd rather handle problems as data.
+From `gencn`. Returns text for the model describing every problem, or `undefined` when the spec passes. `useGencnView` runs it too, and returns that text as its `problem`. It doesn't know the sources' values: [`checkData`](/gencn/docs/live-data/#check-against-real-values) does.
 
 ### `toolCalls(spec)`
 
@@ -163,11 +174,11 @@ From `gencn`. Lists every `callTool` binding in a spec, as `ToolCall`s:
 | `tools`   | Every tool it can call. Undefined when the tool name isn't readable. |
 | `args`    | The arguments, as written, expressions included.                     |
 
-`viewTools(spec)` lists every tool a view can call or read, once each. Use it to check that they all exist before you show the view.
+`viewTools(spec)` lists every tool a view's controls can call, once each. Its sources are in `spec.data`. Use it to check that they all exist before you show the view.
 
 ### Types and constants
 
-- `Spec`: a view. json-render's spec, plus an optional [`refresh`](/gencn/docs/refresh/).
+- `Spec`: a view. json-render's spec, plus its [`data`](/gencn/docs/live-data/), the sources it shows.
 - `Blocks` and `BlockName`: every block gencn defines, and their names, as types.
 - `CALL_TOOL`: `'callTool'`, the one action a view's controls can bind.
 - `isExpression(value)`: whether a prop's value is an expression, such as `{ "$state": "/on" }`, rather than a literal.

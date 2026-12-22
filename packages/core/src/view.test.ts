@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { poll } from './poll'
-import type { Host, Update } from './types'
-import { createView } from './view'
+import { poll } from './poll.js'
+import type { Host, Update } from './host.js'
+import { createView } from './view.js'
 
 beforeEach(() => void vi.useFakeTimers({ now: 1_000 }))
 afterEach(() => void vi.useRealTimers())

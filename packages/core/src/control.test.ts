@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { createControl } from './control'
-import { ActionError } from './view'
+import { createControl } from './control.js'
+import { ActionError } from './view.js'
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())

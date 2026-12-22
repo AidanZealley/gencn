@@ -69,7 +69,7 @@ export function updateTrace(trace: Trace, event: TraceEvent): Trace {
 }
 
 function TraceChart({ props }: { props: ChartProps }) {
-  const { latest, series } = props
+  const { latest, series = [] } = props
   const [trace, dispatch] = useReducer(updateTrace, { points: [] })
 
   useEffect(() => {
@@ -112,7 +112,7 @@ export const chartBlock = defineBlock(Chart, ({ props }) =>
 )
 
 function ChartFigure({ props, rows }: { props: ChartProps; rows: Row[] }) {
-  const { title, unit, series, variant } = props
+  const { title, unit, series = [], variant } = props
   const trace = variant === 'trace'
   const keys = series.map((_, index) => `series-${index + 1}`)
   const config: ChartConfig = Object.fromEntries(

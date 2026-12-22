@@ -1,4 +1,4 @@
-import { problemOf } from './view'
+import { problemOf } from './view.js'
 
 export type ControlState<T> = {
   /** What was asked for, while the source hasn't caught up. */

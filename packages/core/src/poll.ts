@@ -1,4 +1,4 @@
-import type { Update, Watch } from './types'
+import type { Update, Watch } from './host.js'
 
 /**
  * Follows something that can only be read: now, `everyMs` after each read,

@@ -1,58 +1,47 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { Switch } from 'gencn'
-import { defineBlock, useBoundProp } from 'gencn/react'
+import { defineBlock, useControl } from 'gencn/react'
 import {
   Field,
   FieldContent,
   FieldDescription,
+  FieldError,
   FieldLabel,
 } from '@/components/ui/field'
 import { Switch as Toggle } from '@/components/ui/switch'
 
-export const switchBlock = defineBlock(
-  Switch,
-  function SwitchBlock({ props, bindings, emit }) {
-    const id = useId()
-    // `checked` bound with $bindState lives in the view's state; otherwise
-    // the block keeps its own.
-    const path = bindings?.checked
-    const [stateValue, writeState] = useBoundProp(props.checked, path)
-    const [ownValue, setOwnValue] = useState(props.checked ?? false)
-    const unavailable = props.checked === null
-    const disabled = unavailable || props.disabled
-    const checked = (path ? stateValue : ownValue) ?? false
+export const switchBlock = defineBlock(Switch, function SwitchBlock(block) {
+  const { props } = block
+  const id = useId()
+  // A view binds on and off tools, or one that takes the value: never both.
+  const { value, set, problem } = useControl(block, 'checked', (on) => [
+    on ? 'turnOn' : 'turnOff',
+    'change',
+  ])
+  const unknown = value === null || value === undefined
+  const disabled = unknown || props.disabled
 
-    const toggle = (next: boolean) => {
-      if (disabled) return
-      if (path) writeState(next)
-      else setOwnValue(next)
-      // Absolute events for on and off tools, and change for a set tool;
-      // a view binds one kind or the other.
-      emit(next ? 'turnOn' : 'turnOff')
-      emit('change')
-    }
-
-    return (
-      <Field orientation="horizontal" data-disabled={disabled}>
-        <FieldContent>
-          <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
-          {props.description && (
-            <FieldDescription>{props.description}</FieldDescription>
-          )}
-        </FieldContent>
-        {unavailable ? (
-          <span aria-label="Unavailable">—</span>
-        ) : (
-          <Toggle
-            id={id}
-            checked={checked}
-            disabled={disabled}
-            onCheckedChange={toggle}
-          />
+  return (
+    <Field orientation="horizontal" data-disabled={disabled}>
+      <FieldContent>
+        <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
+        {props.description && (
+          <FieldDescription>{props.description}</FieldDescription>
         )}
-      </Field>
-    )
-  },
-)
+        <FieldError>{problem}</FieldError>
+      </FieldContent>
+      {unknown ? (
+        <span aria-label="Unavailable">—</span>
+      ) : (
+        <Toggle
+          id={id}
+          checked={value}
+          disabled={disabled}
+          onCheckedChange={set}
+        />
+      )}
+    </Field>
+  )
+})

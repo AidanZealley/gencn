@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react'
+import { createElement, type ReactNode } from 'react'
 import {
   defineRegistry,
   type BaseComponentProps,
   type ComponentRegistry,
 } from '@json-render/react'
-import type { BlockDef, PropsOf } from '../block.js'
+import { fit, type BlockDef, type PropsOf } from '../block.js'
 import type { Catalog } from '../catalog.js'
 
 /** A block's installed component: json-render's props, typed from its def. */
@@ -56,6 +56,23 @@ export type ViewBlocks<C extends Catalog = Catalog> = {
 }
 
 /**
+ * `block`'s component, given only props that fit its schema. A live value
+ * can be anything; one the block can't show is missing, as if never there.
+ */
+function guarded({ def, view: View }: AnyBlock): BlockView<BlockDef> {
+  const names = Object.keys(def.props.shape)
+  return function GuardedBlock({ props, ...rest }) {
+    const fitting = Object.fromEntries(
+      names.map((name) => [
+        name,
+        fit(def, name, (props as Record<string, unknown>)[name]).value,
+      ]),
+    )
+    return createElement(View, { ...rest, props: fitting })
+  }
+}
+
+/**
  * The installed components for every block in `catalog`, and no others:
  * a missing or extra block doesn't compile. Throws for one listed twice.
  */
@@ -76,7 +93,7 @@ export function createBlocks<
   // Actions are the view's own (see useGencnView), so none are given here.
   const { registry } = defineRegistry(catalog.jsonRender, {
     components: Object.fromEntries(
-      list.map(({ def, view }) => [def.name, view]),
+      list.map((block) => [block.def.name, guarded(block)]),
     ),
   } as never)
   return { catalog, registry }

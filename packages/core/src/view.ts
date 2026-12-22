@@ -1,5 +1,14 @@
 import { createStateStore } from '@json-render/core'
-import type { Host, LiveSpec, SourceStatus, Update, Watch } from './types'
+import type {
+  Args,
+  Host,
+  Outcome,
+  SourceStatus,
+  Update,
+  Watch,
+} from './host.js'
+import { CALL_TOOL } from './json-render.js'
+import type { Spec } from './spec.js'
 
 /** Why an action didn't happen: what a control's `emit` rejects with. */
 export class ActionError extends Error {
@@ -24,7 +33,7 @@ export const problemOf = (error: unknown) =>
  * at `/data/<name>`, written only here. Controls never write it: they show
  * what was asked for over it until it catches up (see `createControl`).
  */
-export function createView(spec: LiveSpec, host: Host) {
+export function createView(spec: Spec, host: Host) {
   const sources = Object.entries(spec.data ?? {})
   const store = createStateStore({ ...spec.state, data: {} })
   let statuses: Readonly<Record<string, SourceStatus>> = Object.fromEntries(
@@ -53,12 +62,12 @@ export function createView(spec: LiveSpec, host: Host) {
     store,
     handlers: {
       /** Resolves once the tool has worked, else rejects. */
-      callTool: async (params: Record<string, unknown>) => {
-        let outcome
+      [CALL_TOOL]: async (params: Record<string, unknown>) => {
+        let outcome: Outcome
         try {
           outcome = await host.run(
             String(params.tool),
-            (params.args ?? {}) as Record<string, unknown>,
+            (params.args ?? {}) as Args,
           )
         } catch (error) {
           throw new ActionError('failed', messageOf(error))

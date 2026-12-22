@@ -5,5 +5,5 @@ import { defineBlock } from 'gencn/react'
 import { Badge as Label } from '@/components/ui/badge'
 
 export const badgeBlock = defineBlock(Badge, ({ props }) => (
-  <Label variant={props.variant ?? 'default'}>{props.text}</Label>
+  <Label variant={props.variant ?? 'default'}>{props.text ?? '—'}</Label>
 ))

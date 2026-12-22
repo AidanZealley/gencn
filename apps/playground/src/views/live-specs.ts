@@ -1,7 +1,7 @@
-import type { LiveSpec } from './engine'
+import type { Spec } from 'gencn'
 
 // What a model would write. Field names are Topsail's and Gather's own.
-const printer = {
+export const printer: Spec = {
   root: 'card',
   data: { printer: { resource: 'topsail://printers/voron/status' } },
   elements: {
@@ -109,7 +109,7 @@ const printer = {
   },
 }
 
-const shopping = {
+export const shopping: Spec = {
   root: 'card',
   data: { shopping: { tool: 'list_shopping' } },
   elements: {
@@ -143,7 +143,7 @@ const shopping = {
       children: [],
     },
     add: {
-      type: 'TextEntry',
+      type: 'TextInput',
       props: { label: 'Add an item' },
       on: {
         submit: {
@@ -159,8 +159,106 @@ const shopping = {
   },
 }
 
-// Written as plain JSON, so its literals are wider than json-render's types.
-export const specs = { printer, shopping } as unknown as Record<
-  'printer' | 'shopping',
-  LiveSpec
->
+const lamp = { name: 'Desk Lamp' }
+const porch = { name: 'Porch Light' }
+
+/** Home Assistant's, if it sent JSON: on and off tools, and an approval. */
+export const livingRoom: Spec = {
+  root: 'room',
+  data: { home: { tool: 'get_home' } },
+  elements: {
+    room: {
+      type: 'Card',
+      props: { title: 'Living room', description: 'Lights and heating' },
+      children: ['desk', 'brightness', 'porch', 'divider', 'mode', 'off'],
+    },
+    desk: {
+      type: 'Switch',
+      props: { label: 'Desk lamp', checked: { $state: '/data/home/desk/on' } },
+      on: {
+        turnOn: {
+          action: 'callTool',
+          params: { tool: 'turn_on', args: lamp },
+        },
+        turnOff: {
+          action: 'callTool',
+          params: { tool: 'turn_off', args: lamp },
+        },
+      },
+      children: [],
+    },
+    brightness: {
+      type: 'Slider',
+      props: {
+        label: 'Brightness',
+        value: { $state: '/data/home/desk/brightness' },
+        step: 5,
+        unit: '%',
+      },
+      visible: { $state: '/data/home/desk/on' },
+      on: {
+        change: {
+          action: 'callTool',
+          params: {
+            tool: 'set_light',
+            args: { ...lamp, brightness: { $value: true } },
+          },
+        },
+      },
+      children: [],
+    },
+    porch: {
+      type: 'Switch',
+      props: {
+        label: 'Porch light',
+        description: 'Never answers, so its calls fail',
+        checked: { $state: '/data/home/porch/on' },
+      },
+      on: {
+        turnOn: {
+          action: 'callTool',
+          params: { tool: 'turn_on', args: porch },
+        },
+        turnOff: {
+          action: 'callTool',
+          params: { tool: 'turn_off', args: porch },
+        },
+      },
+      children: [],
+    },
+    divider: { type: 'Separator', props: {}, children: [] },
+    mode: {
+      type: 'Select',
+      props: {
+        label: 'Heating (asks first)',
+        value: { $state: '/data/home/heating/mode' },
+        options: [
+          { label: 'Off', value: 'off' },
+          { label: 'Heat', value: 'heat' },
+          { label: 'Auto', value: 'auto' },
+        ],
+      },
+      on: {
+        change: {
+          action: 'callTool',
+          params: {
+            tool: 'set_heating',
+            args: { mode: { $value: true } },
+          },
+        },
+      },
+      children: [],
+    },
+    off: {
+      type: 'Button',
+      props: { label: 'Lamp off for the night', variant: 'outline' },
+      on: {
+        press: {
+          action: 'callTool',
+          params: { tool: 'turn_off', args: lamp },
+        },
+      },
+      children: [],
+    },
+  },
+}

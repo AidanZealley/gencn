@@ -35,7 +35,7 @@ This page builds one view: a card with a switch for a desk lamp. It goes through
 2. **Show view tool** (server): a tool the model calls to show a view. Its arguments are the view, called a **spec**. The catalog describes the blocks to the model and checks the spec it sends.
 3. **The spec**: JSON the model writes. It says which blocks to draw, and which of your tools each control calls.
 4. **Blocks** (`blocks.ts`): the components that draw each block, installed into your app. Used in the browser.
-5. **`useGencnView`** (browser): draws the spec with your blocks, and calls your tool when someone uses a control.
+5. **`useGencnView`** (browser): draws the spec with your blocks, keeps it live, and calls your tool when someone uses a control.
 
 The catalog and the blocks are two lists of the same blocks, kept apart so the server never imports React. `createBlocks` takes the catalog, so a block in one list but not the other is a type error.
 
@@ -61,7 +61,10 @@ import { catalog } from './catalog'
 
 export const showViewTool = {
   name: 'show_view',
-  description: `Show the person controls for their devices.\n\n${toolPrompt(catalog)}`,
+  description: `Show the person controls for their devices.\n\n${toolPrompt(
+    catalog,
+    { sources: 'A source is { "tool": "<a read-only tool>" }.' },
+  )}`,
   inputSchema: { type: 'object' },
 }
 
@@ -73,16 +76,16 @@ export function runShowView(input: unknown) {
 }
 ```
 
-Register these with whichever model SDK you use. The model also has your app's own tools, here `turn_on` and `turn_off`.
+Register these with whichever model SDK you use. The model also has your app's own tools, here `get_lamp`, `turn_on` and `turn_off`.
 
 ## 3. The spec
 
-Asked about the desk lamp, the model calls `show_view` with this spec. The switch calls `turn_on` or `turn_off` when someone flips it. The model only writes the binding; the model is never called again when someone flips the switch.
+Asked about the desk lamp, the model calls `show_view` with this spec. It reads `get_lamp`, which returns `{ "on": true }`, and the switch calls `turn_on` or `turn_off` when someone flips it. The model only writes the binding; the model is never called again when someone flips the switch.
 
 ```json
 {
   "root": "card",
-  "state": { "lamp": { "on": true } },
+  "data": { "lamp": { "tool": "get_lamp" } },
   "elements": {
     "card": {
       "type": "Card",
@@ -91,7 +94,7 @@ Asked about the desk lamp, the model calls `show_view` with this spec. The switc
     },
     "lamp": {
       "type": "Switch",
-      "props": { "label": "On", "checked": { "$bindState": "/lamp/on" } },
+      "props": { "label": "On", "checked": { "$state": "/data/lamp/on" } },
       "on": {
         "turnOn": {
           "action": "callTool",
@@ -124,28 +127,34 @@ export const blocks = createBlocks(catalog, [cardBlock, switchBlock])
 
 ## 5. Draw it
 
-Where your chat UI shows tool results, draw each `show_view` result with `useGencnView`. When someone flips the switch, the view calls `onAction('turn_off', { device: 'desk_lamp' })`. Run the tool and say how it went.
+Where your chat UI shows tool results, draw each `show_view` result with `useGencnView`. Give it a `host`: how to follow a source, and how to run a tool.
 
 ```tsx
 // View.tsx
-import type { OnAction, Spec } from 'gencn'
+import { poll, type Args, type Host, type Spec } from 'gencn'
 import { useGencnView } from 'gencn/react'
 import { blocks } from './blocks'
 
-const onAction: OnAction = async (tool, args, { signal }) => {
+const call = async (tool: unknown, args: Args = {}) => {
   const response = await fetch(`/api/tools/${tool}`, {
     method: 'POST',
     body: JSON.stringify(args),
-    signal,
   })
-  return response.ok
-    ? { outcome: 'done' }
-    : { outcome: 'failed', message: await response.text() }
+  if (!response.ok) throw new Error(await response.text())
+  return response.json()
+}
+
+const host: Host = {
+  watch: (source, onUpdate) => poll(() => call(source.tool), onUpdate, 10_000),
+  run: async (tool, args) => {
+    await call(tool, args)
+    return { outcome: 'done' }
+  },
 }
 
 export function View({ spec }: { spec: Spec }) {
-  const { view } = useGencnView(spec, { blocks, onAction })
-  return view
+  const { ref, view } = useGencnView(spec, { blocks, host })
+  return <div ref={ref}>{view}</div>
 }
 ```
 
@@ -156,4 +165,6 @@ export function View({ spec }: { spec: Spec }) {
 }
 ```
 
-`{ outcome: 'failed' }` flips the switch back. See [Rendering](/gencn/docs/rendering/) for busy states, notices and asking for approval, and [Catalog and blocks](/gencn/docs/catalog/) for adding blocks.
+When someone flips the switch, the view calls `run('turn_off', { device: 'desk_lamp' })`. If that throws, the switch flips back and says why. If the lamp changes some other way, the view shows it within 10 seconds.
+
+See [Live data](/gencn/docs/live-data/) for sources that push, [Rendering](/gencn/docs/rendering/) for asking for approval, and [Catalog and blocks](/gencn/docs/catalog/) for adding blocks.

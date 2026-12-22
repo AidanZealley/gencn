@@ -19,16 +19,16 @@ const switches: { key: keyof Settings; label: string; hint: string }[] = [
   { key: 'slow', label: 'Actions are slow', hint: 'Each takes 2.5 seconds.' },
 ]
 
-/** Makes things happen to the pretend printer and shopping list. */
+/** Makes things happen to the pretend printer, shopping list and home. */
 export function Controls() {
-  const { settings, calls, reads } = useSyncExternalStore(
+  const { settings, calls } = useSyncExternalStore(
     pretend.subscribe,
     pretend.get,
   )
   const [theme, setTheme] = useState<ThemeName>('neutral')
 
   return (
-    <aside className="flex flex-col gap-6 text-sm">
+    <aside className="flex flex-col gap-6 border-t p-4 text-sm lg:min-h-0 lg:overflow-auto lg:border-t-0 lg:border-l">
       <Section title="Theme">
         <div className="flex flex-wrap gap-2">
           {themes.map(({ name, label }) => (
@@ -60,7 +60,7 @@ export function Controls() {
         ))}
       </Section>
 
-      <Section title="Someone else">
+      <Section title="Someone else, shopping">
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={pretend.someoneAdds}>
             Adds an item
@@ -83,9 +83,6 @@ export function Controls() {
             </li>
           ))}
         </ol>
-        <p className="text-xs text-muted-foreground">
-          Shopping list read {reads} times.
-        </p>
       </Section>
     </aside>
   )

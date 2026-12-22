@@ -1,7 +1,8 @@
-import { poll, type Host, type Outcome } from './engine'
+import { poll, type Args, type Host, type Outcome, type Source } from 'gencn'
 
-// A pretend printer and shopping list, shaped as Topsail and Gather return
-// them. The printer pushes each change; the list can only be read.
+// A pretend printer, shopping list and living room: the first two shaped as
+// Topsail and Gather return them. The printer pushes each change; the others
+// can only be read. Changing the heating asks first, as an app would.
 
 export type Settings = {
   printerOffline: boolean
@@ -12,7 +13,18 @@ export type Settings = {
 }
 export type Call = { id: number; text: string; result: string }
 
-type World = { settings: Settings; calls: readonly Call[]; reads: number }
+/** A call waiting for the person to allow it. */
+export type Approval = {
+  tool: string
+  args: Args
+  answer: (allowed: boolean) => void
+}
+
+type World = {
+  settings: Settings
+  calls: readonly Call[]
+  approval?: Approval
+}
 
 const POLL_MS = 10_000
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -25,7 +37,6 @@ let world: World = {
     slow: false,
   },
   calls: [],
-  reads: 0,
 }
 const listeners = new Set<() => void>()
 const change = (next: Partial<World>) => {
@@ -94,7 +105,23 @@ let shopping = [
   item('Coffee'),
 ]
 
-const tools: Record<string, (args: Record<string, unknown>) => void> = {
+const home = {
+  desk: { on: true, brightness: 60 },
+  porch: { on: false },
+  heating: { mode: 'heat' },
+}
+
+const reads: Record<string, () => unknown> = {
+  list_shopping: () => shopping,
+  get_home: () => home,
+}
+
+const tools: Record<string, (args: Args) => void> = {
+  turn_on: () => void (home.desk.on = true),
+  turn_off: () => void (home.desk.on = false),
+  set_light: ({ brightness }) =>
+    void (home.desk.brightness = Number(brightness)),
+  set_heating: ({ mode }) => void (home.heating.mode = String(mode)),
   pause_print: () => void (printer.state = 'paused'),
   resume_print: () => void (printer.state = 'printing'),
   set_temperature: ({ target }) =>
@@ -109,10 +136,24 @@ const tools: Record<string, (args: Record<string, unknown>) => void> = {
 }
 
 let nextCall = 1
-async function run(
-  tool: string,
-  args: Record<string, unknown>,
-): Promise<Outcome> {
+const allowed = (tool: string, args: Args) =>
+  new Promise<boolean>((resolve) =>
+    change({
+      approval: {
+        tool,
+        args,
+        answer: (yes) => {
+          change({ approval: undefined })
+          resolve(yes)
+        },
+      },
+    }),
+  )
+
+async function run(tool: string, args: Args): Promise<Outcome> {
+  if (tool === 'set_heating' && !(await allowed(tool, args))) {
+    return { outcome: 'declined' }
+  }
   const id = nextCall++
   const said = Object.values(args).join(', ')
   const log = (result: string) =>
@@ -127,12 +168,12 @@ async function run(
   // Decided as it's sent, so a switch flicked meanwhile affects the next.
   const { failing, slow, disconnected, printerOffline } = world.settings
   await wait(slow ? 2_500 : 250)
-  const forPrinter = !tool.includes('shopping')
+  const forPrinter = /print|temperature/.test(tool)
   const problem = disconnected
     ? "Can't be reached."
     : forPrinter && printerOffline
       ? "The printer isn't connected."
-      : failing
+      : failing || args.name === 'Porch Light'
         ? "That didn't work. Try again."
         : undefined
   if (problem) {
@@ -145,6 +186,12 @@ async function run(
   return { outcome: 'done' }
 }
 
+/** A source's value now, as a tool or resource read gives it. */
+export const valueOf = (source: Source) =>
+  structuredClone(
+    'tool' in source ? reads[String(source.tool)]?.() : printerStatus(),
+  )
+
 export const host: Host = {
   watch: (source, onUpdate) => {
     if ('tool' in source) {
@@ -152,8 +199,7 @@ export const host: Host = {
         async () => {
           await wait(150)
           if (world.settings.disconnected) throw new Error("Can't be reached.")
-          change({ reads: world.reads + 1 })
-          return structuredClone(shopping)
+          return valueOf(source)
         },
         onUpdate,
         POLL_MS,

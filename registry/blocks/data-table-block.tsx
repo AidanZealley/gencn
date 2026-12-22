@@ -27,12 +27,11 @@ function compareCells(a: Cell, b: Cell) {
 export const dataTableBlock = defineBlock(
   DataTable,
   function DataTableBlock({ props }) {
+    const { columns = [], rows: cellRows = [] } = props
     const [sort, setSort] = useState<Sort>()
     const active =
-      props.sortable && sort && sort.column < props.columns.length
-        ? sort
-        : undefined
-    const indexed = props.rows.map((cells, index) => ({ cells, index }))
+      props.sortable && sort && sort.column < columns.length ? sort : undefined
+    const indexed = cellRows.map((cells, index) => ({ cells, index }))
     const rows = active
       ? indexed.sort((a, b) => {
           const left = a.cells[active.column]
@@ -49,7 +48,7 @@ export const dataTableBlock = defineBlock(
         {props.caption && <TableCaption>{props.caption}</TableCaption>}
         <TableHeader>
           <TableRow>
-            {props.columns.map((label, column) => {
+            {columns.map((label, column) => {
               const direction =
                 active?.column === column ? active.direction : undefined
               return (
@@ -88,7 +87,7 @@ export const dataTableBlock = defineBlock(
         <TableBody>
           {rows.map(({ cells, index }) => (
             <TableRow key={index}>
-              {props.columns.map((_, column) => (
+              {columns.map((_, column) => (
                 <TableCell key={column}>{cells[column] ?? '—'}</TableCell>
               ))}
             </TableRow>
