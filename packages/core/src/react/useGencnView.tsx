@@ -27,6 +27,11 @@ export type GencnView = {
   view: ReactNode
   /** How current each of the spec's sources is, by name. The app words it. */
   sources: Readonly<Record<string, SourceStatus>>
+  /**
+   * Why the last action that failed did, until the next one starts. Show it
+   * where it moves nothing: controls only mark themselves.
+   */
+  actionProblem?: string
   /** Why the spec can't be drawn: `checkSpec`'s text, written for a model. */
   problem?: string
 }
@@ -93,6 +98,12 @@ export function useGencnView(
     live.statuses,
   )
 
+  const actionProblem = useSyncExternalStore(
+    live.subscribe,
+    live.actionProblem,
+    live.actionProblem,
+  )
+
   // Undefined until the app uses `ref`; null while its element is gone.
   const held = useRef<Element | null | undefined>(undefined)
   const [element, setElement] = useState(held.current)
@@ -130,5 +141,11 @@ export function useGencnView(
     }
   }, [element, live])
 
-  return { ref, view, sources, ...(problem !== undefined && { problem }) }
+  return {
+    ref,
+    view,
+    sources,
+    ...(actionProblem !== undefined && { actionProblem }),
+    ...(problem !== undefined && { problem }),
+  }
 }

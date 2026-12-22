@@ -3,7 +3,7 @@
 import { useId, useState } from 'react'
 import { Slider } from 'gencn'
 import { defineBlock, useControl } from 'gencn/react'
-import { Field, FieldError, FieldTitle } from '@/components/ui/field'
+import { Field, FieldTitle } from '@/components/ui/field'
 import { Slider as Range } from '@/components/ui/slider'
 
 /** Base UI reports one thumb's value as a number or a one-item list. */
@@ -22,7 +22,7 @@ export const sliderBlock = defineBlock(Slider, function SliderBlock(block) {
   const position = unknown ? min : (held ?? value)
 
   return (
-    <Field data-disabled={disabled}>
+    <Field data-disabled={disabled} data-invalid={problem !== undefined}>
       <div className="flex items-baseline justify-between gap-2">
         <FieldTitle id={id}>{props.label}</FieldTitle>
         <output className="text-sm text-muted-foreground tabular-nums">
@@ -44,7 +44,6 @@ export const sliderBlock = defineBlock(Slider, function SliderBlock(block) {
           if (!cancelled && !disabled) set(single(next))
         }}
       />
-      <FieldError>{problem}</FieldError>
     </Field>
   )
 })

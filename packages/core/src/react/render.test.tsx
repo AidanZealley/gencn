@@ -103,8 +103,16 @@ async function draw(spec: Spec) {
       ),
   }
   function View() {
-    const { ref, view, problem } = useGencnView(spec, { blocks, host })
-    return <section ref={ref}>{problem ?? view}</section>
+    const { ref, view, actionProblem, problem } = useGencnView(spec, {
+      blocks,
+      host,
+    })
+    return (
+      <section ref={ref}>
+        {problem ?? view}
+        <output>{actionProblem}</output>
+      </section>
+    )
   }
   await act(() => root.render(<View />))
   return { calls, stop, send: (value: unknown) => act(() => send({ value })) }
@@ -157,6 +165,7 @@ test('rows used at once each send their own $value, and fail alone', async () =>
   })
   expect(boxes().map((box) => box.checked)).toEqual([true, true])
   expect(texts('em')).toEqual(['Stuck.'])
+  expect(texts('output')).toEqual(['Stuck.'])
 
   // A row keeps its own state by key, wherever it moves to.
   await send([
@@ -164,6 +173,10 @@ test('rows used at once each send their own $value, and fail alone', async () =>
     { id: 'a', name: 'A', done: true },
   ])
   expect(texts('label')).toEqual(['BStuck.', 'A'])
+
+  // The view's own word on it lasts until something else is tried.
+  await act(() => boxes()[1]!.click())
+  expect(texts('output')).toEqual([''])
 })
 
 test('a value a block cannot show is missing, never NaN or a crash', async () => {

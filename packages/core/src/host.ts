@@ -15,7 +15,7 @@ export type Args = Record<string, unknown>
 /** What became of a tool call. `declined`: the person said no when asked. */
 export type Outcome =
   | { outcome: 'done' }
-  /** `message` is shown by the control that made the call. */
+  /** `message` is for the person: the view gives it as `actionProblem`. */
   | { outcome: 'failed'; message?: string }
   | { outcome: 'declined' }
 

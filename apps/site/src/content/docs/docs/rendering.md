@@ -5,7 +5,7 @@ description: Use the ready-made view, or build your own container from useGencnV
 
 There are two ways to show a view:
 
-- **`View`**, from the registry: the view, and a line saying how current it is. Start here.
+- **`View`**, from the registry: the view, and a line under it saying how it's doing. Start here.
 - **`useGencnView`**, from the package: the parts, for a container of your own.
 
 `View` is a small file built on `useGencnView`, installed into your app. Edit it, or replace it.
@@ -24,18 +24,21 @@ import { View } from '@/components/generative/view'
 
 `host` is how your app follows sources and runs tools: `{ watch, run }`. See [Live data](/gencn/docs/live-data/#follow-a-source) for `watch`, and [below](#run) for `run`.
 
+The line says how current the view is, and why the last action failed, if it did. It keeps its height whatever it says, so nothing on the page moves when something goes wrong. A message too long for it is cut short, and a tap shows the rest.
+
 A spec that can't be drawn shows a short message, and the reason goes to the console.
 
 ## Your own container
 
-`useGencnView` gives you four parts, to put where you like:
+`useGencnView` gives you these parts, to put where you like:
 
-| Part      | What it's for                                                                                 |
-| --------- | --------------------------------------------------------------------------------------------- |
-| `view`    | The view. `null` when there's a `problem`.                                                    |
-| `sources` | How current each source is, by name. See [How current a view is](#how-current-a-view-is).     |
-| `problem` | Why the spec can't be drawn. It's `checkSpec`'s text, written for a model.                    |
-| `ref`     | Optional. Put it on an element, and the view follows its sources only while that's on screen. |
+| Part            | What it's for                                                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------- |
+| `view`          | The view. `null` when there's a `problem`.                                                                  |
+| `sources`       | How current each source is, by name. See [How current a view is](#how-current-a-view-is).                   |
+| `actionProblem` | Why the last action that failed did, until the next one starts. Blocks only mark the control, so show this. |
+| `problem`       | Why the spec can't be drawn. It's `checkSpec`'s text, written for a model.                                  |
+| `ref`           | Optional. Put it on an element, and the view follows its sources only while that's on screen.               |
 
 This card has its status in the header, and can be collapsed. Collapsed, it stops following its sources:
 
@@ -64,7 +67,10 @@ type ViewCardProps = {
 
 export function ViewCard({ title, spec, onAskToFix }: ViewCardProps) {
   const [open, setOpen] = useState(true)
-  const { ref, view, sources, problem } = useGencnView(spec, { blocks, host })
+  const { ref, view, sources, actionProblem, problem } = useGencnView(spec, {
+    blocks,
+    host,
+  })
 
   if (problem !== undefined) {
     return (
@@ -99,13 +105,12 @@ export function ViewCard({ title, spec, onAskToFix }: ViewCardProps) {
         </CardAction>
       </CardHeader>
       {open && <CardContent ref={ref}>{view}</CardContent>}
-      {lost && (
-        <CardFooter>
-          {lost.problem}
-          {stale &&
-            ` Last updated at ${new Date(stale.at).toLocaleTimeString()}.`}
-        </CardFooter>
-      )}
+      {/* Always there, so the card keeps its height. */}
+      <CardFooter className="h-10">
+        <p role="status" className="truncate">
+          {actionProblem ?? lost?.problem}
+        </p>
+      </CardFooter>
     </Card>
   )
 }
@@ -125,11 +130,11 @@ A spec that says something else starts a new view, with nothing kept from the la
 
 Runs one tool call, when someone uses a control. It resolves to one of:
 
-| Outcome                           | What the control does                      |
-| --------------------------------- | ------------------------------------------ |
-| `{ outcome: 'done' }`             | Keeps what the person chose.               |
-| `{ outcome: 'failed', message? }` | Goes back, and shows `message` underneath. |
-| `{ outcome: 'declined' }`         | Goes back.                                 |
+| Outcome                           | What the control does                                           |
+| --------------------------------- | --------------------------------------------------------------- |
+| `{ outcome: 'done' }`             | Keeps what the person chose.                                    |
+| `{ outcome: 'failed', message? }` | Goes back, and marks itself. `message` becomes `actionProblem`. |
+| `{ outcome: 'declined' }`         | Goes back.                                                      |
 
 If `run` throws, the call counts as `failed`, with the error's message. A call that has started isn't cancelled when the view goes away.
 

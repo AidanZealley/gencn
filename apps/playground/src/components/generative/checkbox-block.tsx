@@ -4,7 +4,6 @@ import { useId } from 'react'
 import { Checkbox } from 'gencn'
 import { defineBlock, useControl } from 'gencn/react'
 import { Checkbox as Box } from '@/components/ui/checkbox'
-import { FieldError } from '@/components/ui/field'
 import { cn } from '@/lib/utils'
 
 export const checkboxBlock = defineBlock(
@@ -19,28 +18,26 @@ export const checkboxBlock = defineBlock(
     const description = props.description?.trim()
 
     return (
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-3">
-          <Box
-            id={id}
-            checked={value ?? false}
-            disabled={props.disabled || value === null || value === undefined}
-            onCheckedChange={(next) => set(next === true)}
-          />
-          <label
-            htmlFor={id}
-            className={cn(
-              'flex-1 text-sm transition-colors',
-              value && 'text-muted-foreground line-through',
-            )}
-          >
-            {props.label ?? '—'}
-          </label>
-          {description && (
-            <span className="text-xs text-muted-foreground">{description}</span>
+      <div className="flex items-center gap-3">
+        <Box
+          id={id}
+          checked={value ?? false}
+          aria-invalid={problem !== undefined}
+          disabled={props.disabled || value === null || value === undefined}
+          onCheckedChange={(next) => set(next === true)}
+        />
+        <label
+          htmlFor={id}
+          className={cn(
+            'flex-1 text-sm transition-colors',
+            value && 'text-muted-foreground line-through',
           )}
-        </div>
-        <FieldError>{problem}</FieldError>
+        >
+          {props.label ?? '—'}
+        </label>
+        {description && (
+          <span className="text-xs text-muted-foreground">{description}</span>
+        )}
       </div>
     )
   },

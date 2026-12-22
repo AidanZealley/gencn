@@ -1,8 +1,13 @@
 'use client'
 
 import { useEffect } from 'react'
-import type { Host, SourceStatus, Spec } from 'gencn'
+import { toolCalls, type Host, type SourceStatus, type Spec } from 'gencn'
 import { useGencnView, type ViewBlocks } from 'gencn/react'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
 const clock = (at: number) => new Date(at).toLocaleTimeString()
@@ -18,6 +23,7 @@ function statusOf(sources: SourceStatus[]) {
   }
   const failed = sources.find((source) => source.kind === 'failed')
   if (failed) return { kind: 'lost', text: failed.problem }
+  if (!sources.length) return { kind: 'still', text: '' }
   return sources.some((source) => source.kind === 'loading')
     ? { kind: 'loading', text: 'Loading…' }
     : { kind: 'live', text: 'Live' }
@@ -32,11 +38,15 @@ export type ViewProps = {
 }
 
 /**
- * A generated view, and how current it is. Edit it, or build your own on
- * `useGencnView`, which gives you the same parts.
+ * A generated view, over one line saying how it's doing. The line keeps its
+ * height whatever it says, so nothing around it moves. Edit it, or build
+ * your own on `useGencnView`, which gives you the same parts.
  */
 export function View({ spec, blocks, host, className }: ViewProps) {
-  const { ref, view, sources, problem } = useGencnView(spec, { blocks, host })
+  const { ref, view, sources, actionProblem, problem } = useGencnView(spec, {
+    blocks,
+    host,
+  })
   // Written for whoever made the spec, not the person looking at it.
   useEffect(() => {
     if (problem !== undefined) console.error(problem)
@@ -51,6 +61,17 @@ export function View({ spec, blocks, host, className }: ViewProps) {
 
   const statuses = Object.values(sources)
   const { kind, text } = statusOf(statuses)
+  const line = (
+    <>
+      {text}
+      {actionProblem && (
+        <span className="text-destructive">
+          {text && ' '}
+          {actionProblem}
+        </span>
+      )}
+    </>
+  )
   return (
     <div ref={ref} className={cn('flex flex-col gap-2', className)}>
       <div
@@ -58,21 +79,35 @@ export function View({ spec, blocks, host, className }: ViewProps) {
       >
         {view}
       </div>
-      {statuses.length > 0 && (
-        <p
+      {(statuses.length > 0 || toolCalls(spec).length > 0) && (
+        <div
           role="status"
-          className="flex items-center gap-1.5 text-xs text-muted-foreground"
+          className="flex h-5 items-center gap-1.5 text-xs text-muted-foreground"
         >
-          <span
-            aria-hidden
-            className={cn(
-              'size-1.5 shrink-0 rounded-full bg-muted-foreground',
-              kind === 'live' && 'bg-emerald-500',
-              kind === 'lost' && 'bg-destructive',
-            )}
-          />
-          {text}
-        </p>
+          {text && (
+            <span
+              aria-hidden
+              className={cn(
+                'size-1.5 shrink-0 rounded-full bg-muted-foreground',
+                kind === 'live' && 'bg-emerald-500',
+                kind === 'lost' && 'bg-destructive',
+              )}
+            />
+          )}
+          {kind === 'lost' || actionProblem ? (
+            // One line, cut short: a tap shows it all, over the page.
+            <Popover>
+              <PopoverTrigger className="min-w-0 truncate rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {line}
+              </PopoverTrigger>
+              <PopoverContent align="start" className="text-sm wrap-anywhere">
+                {line}
+              </PopoverContent>
+            </Popover>
+          ) : (
+            <span className="truncate">{text}</span>
+          )}
+        </div>
       )}
     </div>
   )
